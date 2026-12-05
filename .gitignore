@@ -20,3 +20,7 @@ openspec/*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Artefatos locais de divulgação (carrossel/PDFs)
+/blog-rust/*/linkedin/
+/blog-rust/*/*.pdf

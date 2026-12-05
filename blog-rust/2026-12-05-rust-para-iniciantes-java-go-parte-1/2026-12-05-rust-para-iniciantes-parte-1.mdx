@@ -1,0 +1,533 @@
+---
+slug: rust-para-iniciantes-java-go-parte-1
+title: "Rust para Iniciantes: Do Java & Go ao Zero-Cost (Parte 1)"
+authors: [daniel]
+tags: [rust, java, go, backend, arquitetura]
+date: 2026-12-05
+image: https://daniel-dos.github.io/danieldias/img/social-rust-parte1.jpg
+description: "Guia prático para desenvolvedores Java e Go aprenderem os fundamentos do Rust, Cargo, sistema de tipos, Ownership e Borrow Checker sem Garbage Collector."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+
+![banner](./img/capa.jpg)
+
+Se você já desenvolve sistemas backend em **Java** ou **Go**, provavelmente já ouviu falar sobre o **Rust**. Mas o que realmente muda na prática ao migrar para uma linguagem sem *Garbage Collector*?
+
+Neste guia prático (baseado no **Rust 1.100.1**), vamos explorar os fundamentos da linguagem, a configuração do ecossistema, o sistema de tipos e o famoso gerenciamento de memória em tempo de compilação.
+
+<!--truncate-->
+
+:::info O que o Rust **não** tem
+Diferente de Java e Go, Rust não possui `null`, exceções, herança de classes nem *Garbage Collector*. No lugar deles, a linguagem aposta em `Option`/`Result`, composição via *traits* e no modelo de *ownership*, tudo verificado em tempo de compilação.
+:::
+
+## Por que aprender Rust?
+
+O Rust combina a velocidade de linguagens de baixo nível com garantias rigorosas de segurança antes mesmo de o código rodar:
+
+* **Performance Nativa:** Velocidade equivalente a C/C++, gerando um binário único e sem pausas de *Garbage Collector* (GC).
+* **Segurança em *Compile-Time*:** Elimina erros clássicos como *null pointers* e *data races* durante o *build*.
+* **Tooling Moderno:** Ferramentas como Cargo, Clippy, Rustfmt e Rust-analyzer já vêm integradas desde o primeiro dia.
+* **Adoção Real:** Utilizado em produção no Kernel Linux, Windows, AWS, Google, Cloudflare e WebAssembly.
+
+### Java vs. Go vs. Rust na prática
+
+<table className="comparison-table">
+  <thead>
+    <tr>
+      <th>Aspecto</th>
+      <th>Java (JVM)</th>
+      <th>Go</th>
+      <th>Rust 1.100.1</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td data-label="Aspecto"><strong>Memória</strong></td>
+      <td data-label="Java (JVM)">GC (JVM)</td>
+      <td data-label="Go">GC (Concurrent)</td>
+      <td data-label="Rust 1.100.1"><strong>Ownership (sem GC)</strong></td>
+    </tr>
+    <tr>
+      <td data-label="Aspecto"><strong>Performance</strong></td>
+      <td data-label="Java (JVM)">Alta (após JIT)</td>
+      <td data-label="Go">Boa</td>
+      <td data-label="Rust 1.100.1"><strong>Máxima (nativa)</strong></td>
+    </tr>
+    <tr>
+      <td data-label="Aspecto"><strong>Segurança</strong></td>
+      <td data-label="Java (JVM)"><code>NullPointerException</code></td>
+      <td data-label="Go"><code>Nil pointer</code> / Races</td>
+      <td data-label="Rust 1.100.1"><strong>Garantida no build</strong></td>
+    </tr>
+    <tr>
+      <td data-label="Aspecto"><strong>Concorrência</strong></td>
+      <td data-label="Java (JVM)">Threads / Virtual</td>
+      <td data-label="Go">Goroutines</td>
+      <td data-label="Rust 1.100.1"><strong>Fearless + Async</strong></td>
+    </tr>
+    <tr>
+      <td data-label="Aspecto"><strong>Startup</strong></td>
+      <td data-label="Java (JVM)">Lento (warm-up)</td>
+      <td data-label="Go">Rápido</td>
+      <td data-label="Rust 1.100.1"><strong>Instantâneo</strong></td>
+    </tr>
+    <tr>
+      <td data-label="Aspecto"><strong>Curva de Aprendizado</strong></td>
+      <td data-label="Java (JVM)">Moderada</td>
+      <td data-label="Go">Baixa</td>
+      <td data-label="Rust 1.100.1"><strong>Alta (recompensadora)</strong></td>
+    </tr>
+  </tbody>
+</table>
+
+:::tip Zero-Cost Abstractions
+Em Rust, abstrações de alto nível (como *iterators*, *generics* e *traits*) são compiladas para código de máquina tão rápido quanto código escrito manualmente em baixo nível.
+:::
+
+:::caution "Segurança garantida no build" não é invencibilidade
+A garantia vale para **segurança de memória e *data races*** em código *safe*. Rust ainda tem `panic!`, índices fora de limites, `unwrap()` em `None`/`Err` e trechos explicitamente `unsafe`. A diferença é que essas falhas são visíveis e localizadas, não silenciosas como um `NullPointerException` no meio da execução.
+:::
+
+---
+
+## Instalação e Toolchain com Cargo
+
+Diferente de ter que escolher entre Maven ou Gradle no Java, o ecossistema Rust centraliza tudo em duas ferramentas oficiais: `rustup` e `cargo`.
+
+```bash
+# 1. Instalar o gerenciador de versões (Linux / macOS)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. Atualizar para a release estável 1.100.1
+rustup update stable
+rustc --version # rustc 1.100.1
+```
+
+:::info Windows
+No Windows, use o instalador oficial em [rustup.rs](https://rustup.rs/) (ou `winget install Rustlang.Rustup`). Para acompanhar este guia sem atrito, recomendo o **WSL** ou o **PowerShell**.
+:::
+
+### Comandos essenciais do Cargo
+
+* `cargo new meu_projeto`: Cria a estrutura completa do projeto.
+* `cargo build`: Compila sem executar (gera o binário em `target/`).
+* `cargo run`: Compila e executa o binário.
+* `cargo test`: Roda testes unitários, de integração e *doc-tests*.
+* `cargo clippy`: Linter avançado com dicas idiomáticas.
+* `cargo fmt`: Formatação padrão automática.
+
+:::info Dica de ambiente
+Utilize o **VS Code** ou **RustRover** com a extensão **rust-analyzer** para ter inferência de tipos *inline* e diagnósticos do compilador em tempo real. O *language server* já vem com o `rustup`: `rustup component add rust-analyzer`.
+:::
+
+---
+
+## Hello World & Estrutura do Projeto
+
+Ao rodar `cargo new meu_projeto`, o Cargo gera uma árvore de diretórios limpa e previsível:
+
+```text
+meu_projeto/
+├── Cargo.toml      // Manifesto e dependências (equivalente ao pom.xml ou go.mod)
+├── Cargo.lock      // Versões exatas travadas para builds reprodutíveis
+└── src/
+    └── main.rs     // Ponto de entrada da aplicação
+```
+
+Dentro do arquivo `src/main.rs`:
+
+```rust title="src/main.rs"
+fn main() {
+    let versao = "1.100.1";
+    println!("Olá, Rust {}!", versao);
+}
+```
+
+### Por que `println!` tem uma exclamação?
+Em Rust, o símbolo `!` indica uma **macro** (código expandido em tempo de compilação). Isso permite que o compilador faça a checagem estática dos argumentos de formatação antes mesmo de gerar o binário final.
+
+---
+
+## Variáveis, Mutabilidade e Tipos
+
+Para evitar efeitos colaterais acidentais, **todas as variáveis em Rust são imutáveis por padrão** (semelhante ao `final` do Java). Além disso, o Rust oferece o recurso de *Shadowing*, permitindo redeclarar uma variável transformando seu tipo com segurança.
+
+### Comparativo: Imutabilidade e Variáveis
+
+<Tabs groupId="linguagens">
+  <TabItem value="rust" label="Rust" default>
+
+```rust
+fn main() {
+    let limite = 100;             // Imutável por padrão (i32 inferido)
+    let taxa: f64 = 0.15;         // Tipo explícito
+    // limite = 200;              // ❌ Erro de compilação!
+
+    let mut contador = 0;         // Mutabilidade exige a palavra-chave 'mut'
+    contador += 1;
+
+    // Constantes globais exigem tipo e SCREAMING_SNAKE_CASE
+    const MAX_CONEXOES: u32 = 10_000;
+
+    // Shadowing: reaproveita o nome mudando o tipo com segurança
+    let limite = limite.to_string();
+    println!("Limite: {}, Contador: {}, Max: {}", limite, contador, MAX_CONEXOES);
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+public class Main {
+    static final int MAX_CONEXOES = 10_000;
+
+    public static void main(String[] args) {
+        final int limite = 100; // Exige 'final' para ser imutável
+        int contador = 0;       // Mutável por padrão
+        contador++;
+
+        // Não permite redeclarar 'limite' com outro tipo no mesmo escopo
+        String limiteStr = String.valueOf(limite);
+        System.out.println("Limite: " + limiteStr + ", Contador: " + contador);
+    }
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+const MaxConexoes = 10_000
+
+func main() {
+	const limite = 100 // Constante em tempo de compilação
+	contador := 0      // Mutável por padrão
+	contador++
+
+	limiteStr := strconv.Itoa(limite)
+	fmt.Printf("Limite: %s, Contador: %d\n", limiteStr, contador)
+}
+```
+
+  </TabItem>
+</Tabs>
+
+### Principais categorias de tipos
+
+| Categoria | Tipos |
+| :--- | :--- |
+| **Inteiros** | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` (com sinal) e `u8`..`u128`, `usize` (sem sinal) |
+| **Ponto flutuante** | `f32` e `f64` (o padrão inferido) |
+| **Lógicos** | `bool` (`true` / `false`) |
+| **Texto** | `char` (um caractere Unicode), `&str` (fatia de texto) e `String` (texto dono na *heap*) |
+| **Compostos** | Tuplas como `(i32, bool)`, arrays de tamanho fixo como `[i32; 5]` e `Vec<T>` (lista dinâmica na *heap*) |
+
+:::note `&str` vs `String`
+`&str` é uma **fatia** (referência a texto): pode apontar para um literal ou para um trecho de `String`. `String` é o texto **dono**, alocado na *heap* e que pode crescer. Regra prática: use `&str` para **ler** e `String` quando precisar **possuir ou modificar** o texto.
+:::
+
+---
+
+## Ownership: Gerenciamento de Memória Sem GC
+
+O grande diferencial do Rust é o modelo de **Ownership** (posse). O compilador rastreia quem é o dono de cada alocação na *heap* e libera a memória automaticamente assim que a variável sai de escopo.
+
+### As 3 Regras de Ouro do Ownership
+1. Cada valor em Rust tem exatamente **uma variável dona**.
+2. Só pode existir **um dono por vez**.
+3. Quando o dono sai do escopo, o valor é destruído (`drop`) automaticamente.
+
+```rust
+fn main() {
+    let s1 = String::from("dados_criticos");
+
+    // MOVE: a propriedade é transferida de s1 para s2
+    let s2 = s1;
+    // println!("{}", s1); // ❌ ERRO DE COMPILAÇÃO! s1 não é mais válido
+
+    // CLONE: cópia profunda explícita na heap
+    let s3 = s2.clone();
+    println!("{} e {}", s2, s3); // ✅ Ambos válidos!
+}
+```
+
+O ponto-chave é que **um *move* não copia os dados da *heap***, ele apenas transfere o "controle" do ponteiro. Por isso `s1` é invalidado: se as duas variáveis pudessem liberar a mesma memória, teríamos um *double free*. Veja o modelo mental:
+
+```text
+Antes de `let s2 = s1;`              Depois do move
+────────────────────────────         ────────────────────────────
+s1 ──► [ptr│len│cap]                 s1  ✗ (inválido)
+            │
+            ▼                        s2 ──► [ptr│len│cap]
+     heap: "dados_criticos"                       │
+                                                  ▼
+                                           heap: "dados_criticos"
+```
+
+`clone()` é a alternativa quando você realmente quer **duas cópias independentes** dos dados.
+
+:::note Tipos Primitivos (Trait `Copy`)
+Tipos simples armazenados na *stack* (como `i32`, `f64`, `bool` e `char`) são copiados automaticamente em atribuições sem invalidar a variável original.
+:::
+
+### Comparativo: Passagem de Dados para Funções
+
+Veja o que acontece ao passar uma `String` para uma função sem usar referências:
+
+<Tabs groupId="linguagens">
+  <TabItem value="rust" label="Rust" default>
+
+```rust
+fn processar_payload(dados: String) {
+    println!("Processando: {}", dados);
+} // 'dados' é liberado da memória (drop) aqui!
+
+fn main() {
+    // r#"..."# é uma raw string: não precisa escapar as aspas internas
+    let payload = String::from(r#"{"id": 42}"#);
+    processar_payload(payload); // Ownership movido para a função
+
+    // ❌ Erro de compilação: value borrowed here after move
+    // println!("Log posterior: {}", payload);
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+public class Main {
+    static void processarPayload(String dados) {
+        System.out.println("Processando: " + dados);
+    }
+
+    public static void main(String[] args) {
+        String payload = "{\"id\": 42}";
+        processarPayload(payload); // Passa cópia da referência
+
+        // ✅ Válido: o objeto continua vivo até o GC coletar
+        System.out.println("Log posterior: " + payload);
+    }
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import "fmt"
+
+func processarPayload(dados string) {
+	fmt.Println("Processando:", dados)
+}
+
+func main() {
+	payload := `{"id": 42}`
+	processarPayload(payload) // Passa o header da string por valor
+
+	// ✅ Válido: a variável original segue acessível
+	fmt.Println("Log posterior:", payload)
+}
+```
+
+  </TabItem>
+</Tabs>
+
+:::tip Exercício rápido (ownership)
+Sem rodar o código, responda: ele compila? Por quê?
+
+```rust
+let a = String::from("oi");
+let b = a;
+println!("{}", a);
+```
+
+<details>
+<summary>Ver resposta</summary>
+
+**Não compila**: `a` foi **movido** para `b` em `let b = a;`. Para usar os dois, seria preciso `let b = a.clone();` (duas cópias independentes) ou emprestar com `&a` (visto na próxima seção).
+
+</details>
+:::
+
+---
+
+## Borrowing e as Regras do Borrow Checker
+
+Transferir a posse de dados o tempo todo seria pouco prático. Para resolver isso, o Rust permite "emprestar" valores usando referências (`&` e `&mut`) sem transferir o *ownership*.
+
+```rust
+fn calcular_tamanho(texto: &str) -> usize {
+    texto.len() // Apenas leitura, não toma posse
+}
+
+fn adicionar_sufixo(texto: &mut String) {
+    texto.push_str(" [OK]"); // Acesso exclusivo de escrita
+}
+
+fn main() {
+    let mut msg = String::from("Request");
+    let tam = calcular_tamanho(&msg);
+    adicionar_sufixo(&mut msg);
+    println!("{} ({} bytes)", msg, tam);
+}
+```
+
+:::tip Por que `&str` e não `&String`?
+Para parâmetros de **leitura**, prefira `&str`: ele aceita tanto literais (`"texto"`) quanto `&String`, o compilador faz a coerção automaticamente (*deref coercion*). Use `&String` apenas quando precisar de algo específico da `String`. O `clippy` inclusive acusa `&String` como *anti-pattern* (`ptr_arg`).
+:::
+
+### Regras verificadas pelo Borrow Checker em *Compile-Time*
+* **Múltiplas leituras (`&T`):** Permitidas simultaneamente.
+* **Escrita única (`&mut T`):** Apenas uma referência mutável ativa por vez.
+* **Sem mistura:** Nunca podem existir referências imutáveis (`&T`) e mutáveis (`&mut T`) ao mesmo tempo.
+* **Sem *dangling pointers*:** Referências nunca sobrevivem além do tempo de vida do seu dono.
+
+### Comparativo: O Borrow Checker Evitando Bugs de Mutação
+
+:::warning Atenção ao validar estruturas dinâmicas
+Em **Java**, ler um elemento e modificar a lista compila sem avisos, o problema só aparece se você **iterar** a coleção enquanto a modifica (`ConcurrentModificationException`). Em **Go**, se o `append` realocar o *slice*, o ponteiro para um elemento antigo continua válido (o GC mantém o *array* vivo), mas passa a apontar para **dados desatualizados**. O Rust evita as duas armadilhas em tempo de compilação.
+:::
+
+<Tabs groupId="linguagens">
+  <TabItem value="rust" label="Rust" default>
+
+```rust title="❌ Não compila"
+fn main() {
+    let mut fila = vec!["req_1", "req_2"]; // vec! cria um Vec (lista dinâmica)
+
+    let primeira = &fila[0]; // Empréstimo imutável (leitura)
+
+    // ❌ cannot borrow `fila` as mutable, because it is also
+    // borrowed as immutable
+    fila.push("req_3");
+
+    println!("Primeira requisição: {}", primeira);
+}
+```
+
+```rust title="✅ Correção: copie o valor e encerre o empréstimo antes de mutar"
+fn main() {
+    let mut fila = vec!["req_1", "req_2"];
+
+    // .to_string() cria uma String própria; o empréstimo de `fila` termina aqui
+    let primeira = fila[0].to_string();
+
+    fila.push("req_3"); // agora `fila` pode ser mutada
+
+    println!("Primeira requisição: {}", primeira);
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+public class Main {
+    public static void main(String[] args) {
+        List<String> fila = new ArrayList<>(List.of("req_1", "req_2"));
+        String primeira = fila.get(0);
+
+        // ✅ Compila normalmente; o risco aparece ao iterar enquanto modifica
+        fila.add("req_3");
+
+        System.out.println("Primeira requisição: " + primeira);
+    }
+}
+```
+
+  </TabItem>
+  <TabItem value="go" label="Go">
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	fila := []string{"req_1", "req_2"}
+	primeira := &fila[0] // Ponteiro para o array subjacente
+
+	// ✅ Compila; se o append realocar o slice, 'primeira' aponta para dados
+	// desatualizados (o GC mantém o array antigo vivo, então não é inválido)
+	fila = append(fila, "req_3")
+
+	fmt.Println("Primeira requisição:", *primeira)
+}
+```
+
+  </TabItem>
+</Tabs>
+
+:::tip Exercício rápido (borrowing)
+Faça este código compilar **sem** usar `clone()`:
+
+```rust
+fn main() {
+    let mut nomes = vec!["Ana"];
+    let primeiro = &nomes[0];
+    nomes.push("Bia");
+    println!("{}", primeiro);
+}
+```
+
+<details>
+<summary>Ver resposta</summary>
+
+Copie o valor para fora do empréstimo antes de mutar: `let primeiro = nomes[0].to_string();`. Assim o empréstimo de `nomes` termina e o `push` passa a ser permitido.
+</details>
+:::
+
+---
+
+## Resumo e Próximos Passos
+
+Nesta primeira parte, saímos do zero e percorremos o essencial para começar a "pensar em Rust":
+
+* **Toolchain:** instalação via `rustup`, atualização do canal estável e o fluxo do Cargo (`new`, `run`, `test`, `clippy`, `fmt`).
+* **Variáveis e tipos:** imutabilidade por padrão, `mut`, *shadowing*, constantes e as principais categorias de tipos (`i32`, `&str`, `String`, tuplas e arrays).
+* **Ownership:** as três regras de posse, a diferença entre `move` e `clone` e o que acontece ao passar valores para funções.
+* **Borrowing:** referências `&`/`&mut` e as verificações do *Borrow Checker* que pegam *data races* e ponteiros inválidos ainda em tempo de compilação.
+
+Com isso, a diferença central já fica clara: em Java e Go o *runtime* (GC) resolve a memória por você; em Rust, o **compilador** resolve isso antes do programa rodar, sem custo em execução.
+
+Na **Parte 2** desta série, vamos avançar para:
+* *Structs*, *Enums* e *Pattern Matching* exaustivo
+* `Option<T>` e `Result<T, E>` (o fim definitivo do `NullPointerException`)
+* *Traits*, *Generics* e *Iterators* zero-cost
+* Concorrência segura com `Arc<Mutex<T>>` e Tokio
+
+### Para se aprofundar
+
+Se quiser revisar ou ir além do que vimos, estes são os materiais oficiais (e gratuitos) que valem a leitura:
+
+* [The Rust Programming Language](https://doc.rust-lang.org/book/): o "livro" oficial; os capítulos 3, 4 e 5 cobrem exatamente tipos, ownership e borrowing.
+* [Rust by Example](https://doc.rust-lang.org/rust-by-example/): os mesmos conceitos em exemplos executáveis.
+* [Documentação da biblioteca padrão](https://doc.rust-lang.org/std/): referência de `String`, `&str`, `Vec`, `Option`, `Result` e companhia.
+* [The Cargo Book](https://doc.rust-lang.org/cargo/): tudo sobre `Cargo.toml`, dependências e workspaces.
+* [Rustlings](https://github.com/rust-lang/rustlings): exercícios curtos e guiados, ótimos para fixar ownership e borrowing na prática.
+
+:::note
+Este é um guia visual e não substitui a documentação oficial do Rust. Em caso de dúvida, a [documentação oficial](https://doc.rust-lang.org/) é a fonte definitiva.
+:::
+
+Até a próxima, e bons estudos com o *borrow checker*! 🦀
+
+---
