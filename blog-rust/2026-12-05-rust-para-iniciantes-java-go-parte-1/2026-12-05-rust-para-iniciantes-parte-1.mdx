@@ -5,7 +5,7 @@ authors: [daniel]
 tags: [rust, java, go, backend, arquitetura]
 date: 2026-12-05
 image: https://daniel-dos.github.io/danieldias/img/social-rust-parte1.jpg
-description: "Guia prático para desenvolvedores Java e Go aprenderem os fundamentos do Rust, Cargo, sistema de tipos, Ownership e Borrow Checker sem Garbage Collector."
+description: "Anotações de estudo de Rust de quem vem de Java e Go: Cargo, sistema de tipos, Ownership e Borrow Checker, sem Garbage Collector."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -14,26 +14,30 @@ import TabItem from '@theme/TabItem';
 
 ![banner](./img/capa.jpg)
 
-Se você já desenvolve sistemas backend em **Java** ou **Go**, provavelmente já ouviu falar sobre o **Rust**. Mas o que realmente muda na prática ao migrar para uma linguagem sem *Garbage Collector*?
+Se você já desenvolve sistemas backend em **Java** ou **Go**, provavelmente já ouviu falar sobre o **Rust**. Eu venho desse background e estou estudando Rust por curiosidade, sem trabalhar com a linguagem no dia a dia.
 
-Neste guia prático (baseado no **Rust 1.100.1**), vamos explorar os fundamentos da linguagem, a configuração do ecossistema, o sistema de tipos e o famoso gerenciamento de memória em tempo de compilação.
+Neste post (baseado no **Rust 1.100.1**), registro o que tem me ajudado a entender os fundamentos da linguagem, a configuração do ecossistema, o sistema de tipos e o gerenciamento de memória em tempo de compilação.
 
 <!--truncate-->
+
+:::note Antes de começar
+Não sou especialista em Rust e não trabalho com a linguagem. Estas são anotações de estudo, escritas enquanto aprendo. As comparações com Java e Go são didáticas e simplificadas, não são um benchmark nem um veredito sobre qual linguagem é melhor. Cada linguagem tem contexto, trade-offs e pontos fortes diferentes. Correções e sugestões são bem-vindas.
+:::
 
 :::info O que o Rust **não** tem
 Diferente de Java e Go, Rust não possui `null`, exceções, herança de classes nem *Garbage Collector*. No lugar deles, a linguagem aposta em `Option`/`Result`, composição via *traits* e no modelo de *ownership*, tudo verificado em tempo de compilação.
 :::
 
-## Por que aprender Rust?
+## O que me chamou atenção no Rust
 
-O Rust combina a velocidade de linguagens de baixo nível com garantias rigorosas de segurança antes mesmo de o código rodar:
+Do pouco que estou estudando, estes são os pontos que mais despertaram minha curiosidade:
 
-* **Performance Nativa:** Velocidade equivalente a C/C++, gerando um binário único e sem pausas de *Garbage Collector* (GC).
-* **Segurança em *Compile-Time*:** Elimina erros clássicos como *null pointers* e *data races* durante o *build*.
-* **Tooling Moderno:** Ferramentas como Cargo, Clippy, Rustfmt e Rust-analyzer já vêm integradas desde o primeiro dia.
-* **Adoção Real:** Utilizado em produção no Kernel Linux, Windows, AWS, Google, Cloudflare e WebAssembly.
+* **Performance nativa:** a proposta é entregar desempenho de linguagem compilada, com binário único e sem pausas de *Garbage Collector* (GC).
+* **Segurança em *compile-time*:** o compilador ajuda a pegar erros de memória e *data races* em código *safe*, antes de o programa rodar.
+* **Tooling moderno:** Cargo, Clippy, Rustfmt e Rust-analyzer já vêm integradas desde o primeiro dia.
+* **Adoção real:** utilizado em produção no Kernel Linux, Windows, AWS, Google, Cloudflare e WebAssembly.
 
-### Java vs. Go vs. Rust na prática
+### Impressões de quem vem de Java e Go
 
 <table className="comparison-table">
   <thead>
@@ -55,13 +59,13 @@ O Rust combina a velocidade de linguagens de baixo nível com garantias rigorosa
       <td data-label="Aspecto"><strong>Performance</strong></td>
       <td data-label="Java (JVM)">Alta (após JIT)</td>
       <td data-label="Go">Boa</td>
-      <td data-label="Rust 1.100.1"><strong>Máxima (nativa)</strong></td>
+      <td data-label="Rust 1.100.1"><strong>Alta (nativa)</strong></td>
     </tr>
     <tr>
       <td data-label="Aspecto"><strong>Segurança</strong></td>
       <td data-label="Java (JVM)"><code>NullPointerException</code></td>
       <td data-label="Go"><code>Nil pointer</code> / Races</td>
-      <td data-label="Rust 1.100.1"><strong>Garantida no build</strong></td>
+      <td data-label="Rust 1.100.1"><strong>Verificada no build (safe)</strong></td>
     </tr>
     <tr>
       <td data-label="Aspecto"><strong>Concorrência</strong></td>
@@ -71,7 +75,7 @@ O Rust combina a velocidade de linguagens de baixo nível com garantias rigorosa
     </tr>
     <tr>
       <td data-label="Aspecto"><strong>Startup</strong></td>
-      <td data-label="Java (JVM)">Lento (warm-up)</td>
+      <td data-label="Java (JVM)">Aquecimento da JVM</td>
       <td data-label="Go">Rápido</td>
       <td data-label="Rust 1.100.1"><strong>Instantâneo</strong></td>
     </tr>
@@ -79,24 +83,28 @@ O Rust combina a velocidade de linguagens de baixo nível com garantias rigorosa
       <td data-label="Aspecto"><strong>Curva de Aprendizado</strong></td>
       <td data-label="Java (JVM)">Moderada</td>
       <td data-label="Go">Baixa</td>
-      <td data-label="Rust 1.100.1"><strong>Alta (recompensadora)</strong></td>
+      <td data-label="Rust 1.100.1"><strong>Íngreme no começo</strong></td>
     </tr>
   </tbody>
 </table>
+
+:::note Sobre esta tabela
+Esta comparação é uma simplificação didática do que estou estudando, não um benchmark. Cada linguagem tem ecossistema, casos de uso e trade-offs próprios, e a escolha depende muito mais do contexto do que de uma lista de características.
+:::
 
 :::tip Zero-Cost Abstractions
 Em Rust, abstrações de alto nível (como *iterators*, *generics* e *traits*) são compiladas para código de máquina tão rápido quanto código escrito manualmente em baixo nível.
 :::
 
 :::caution "Segurança garantida no build" não é invencibilidade
-A garantia vale para **segurança de memória e *data races*** em código *safe*. Rust ainda tem `panic!`, índices fora de limites, `unwrap()` em `None`/`Err` e trechos explicitamente `unsafe`. A diferença é que essas falhas são visíveis e localizadas, não silenciosas como um `NullPointerException` no meio da execução.
+A garantia vale para **segurança de memória e *data races*** em código *safe*. Rust ainda tem `panic!`, índices fora de limites, `unwrap()` em `None`/`Err` e trechos explicitamente `unsafe`. A diferença é que, em código *safe*, boa parte dessas questões aparece explicitamente no código e no *build*, em vez de ficar só a cargo do *runtime*.
 :::
 
 ---
 
 ## Instalação e Toolchain com Cargo
 
-Diferente de ter que escolher entre Maven ou Gradle no Java, o ecossistema Rust centraliza tudo em duas ferramentas oficiais: `rustup` e `cargo`.
+No ecossistema Rust, a toolchain e o build ficam centralizados em duas ferramentas oficiais: `rustup` e `cargo`. É uma diferença em relação ao mundo Java, onde é comum combinar Maven ou Gradle com outras peças.
 
 ```bash
 # 1. Instalar o gerenciador de versões (Linux / macOS)
@@ -397,10 +405,10 @@ Para parâmetros de **leitura**, prefira `&str`: ele aceita tanto literais (`"te
 * **Sem mistura:** Nunca podem existir referências imutáveis (`&T`) e mutáveis (`&mut T`) ao mesmo tempo.
 * **Sem *dangling pointers*:** Referências nunca sobrevivem além do tempo de vida do seu dono.
 
-### Comparativo: O Borrow Checker Evitando Bugs de Mutação
+### Comparativo: o que o Borrow Checker me obrigou a repensar
 
-:::warning Atenção ao validar estruturas dinâmicas
-Em **Java**, ler um elemento e modificar a lista compila sem avisos, o problema só aparece se você **iterar** a coleção enquanto a modifica (`ConcurrentModificationException`). Em **Go**, se o `append` realocar o *slice*, o ponteiro para um elemento antigo continua válido (o GC mantém o *array* vivo), mas passa a apontar para **dados desatualizados**. O Rust evita as duas armadilhas em tempo de compilação.
+:::warning Minha impressão ao comparar
+Não vejo isso como uma disputa entre linguagens: cada uma resolve o problema de um jeito. Em **Java**, alterar uma coleção enquanto a percorre pode gerar `ConcurrentModificationException`. Em **Go**, se o `append` realocar o *slice*, um ponteiro para um elemento antigo pode passar a apontar para dados desatualizados. No **Rust**, o *borrow checker* me obriga a repensar esses acessos antes de o programa rodar. São modelos diferentes, com trade-offs diferentes.
 :::
 
 <Tabs groupId="linguagens">
@@ -506,11 +514,11 @@ Nesta primeira parte, saímos do zero e percorremos o essencial para começar a 
 * **Ownership:** as três regras de posse, a diferença entre `move` e `clone` e o que acontece ao passar valores para funções.
 * **Borrowing:** referências `&`/`&mut` e as verificações do *Borrow Checker* que pegam *data races* e ponteiros inválidos ainda em tempo de compilação.
 
-Com isso, a diferença central já fica clara: em Java e Go o *runtime* (GC) resolve a memória por você; em Rust, o **compilador** resolve isso antes do programa rodar, sem custo em execução.
+A diferença que mais me marcou: em Java e Go o *runtime* (GC) cuida da memória por mim; em Rust, o **compilador** me faz pensar nisso antes. A proposta é não ter custo em execução, mas isso vem junto com uma curva de aprendizado maior.
 
 Na **Parte 2** desta série, vamos avançar para:
 * *Structs*, *Enums* e *Pattern Matching* exaustivo
-* `Option<T>` e `Result<T, E>` (o fim definitivo do `NullPointerException`)
+* `Option<T>` e `Result<T, E>` (tratamento explícito de ausência e erro)
 * *Traits*, *Generics* e *Iterators* zero-cost
 * Concorrência segura com `Arc<Mutex<T>>` e Tokio
 
@@ -525,7 +533,7 @@ Se quiser revisar ou ir além do que vimos, estes são os materiais oficiais (e 
 * [Rustlings](https://github.com/rust-lang/rustlings): exercícios curtos e guiados, ótimos para fixar ownership e borrowing na prática.
 
 :::note
-Este é um guia visual e não substitui a documentação oficial do Rust. Em caso de dúvida, a [documentação oficial](https://doc.rust-lang.org/) é a fonte definitiva.
+Estas são anotações de estudo e não substituem a documentação oficial do Rust. Podem conter simplificações ou imprecisões. Em caso de dúvida, a [documentação oficial](https://doc.rust-lang.org/) é a fonte definitiva.
 :::
 
 Até a próxima, e bons estudos com o *borrow checker*! 🦀
