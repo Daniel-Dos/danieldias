@@ -52,8 +52,28 @@ const config: Config = {
     mermaid: true,
   },
 
-  /* ── Google Fonts loaded via <head> tags ── */
+  /* ── Google Fonts + SEO loaded via <head> tags ── */
   headTags: [
+    // Habilita indexação e previews grandes (Google Imagens / redes sociais).
+    {
+      tagName: 'meta',
+      attributes: {
+        name: 'robots',
+        content: 'index, follow, max-image-preview:large, max-snippet:-1',
+      },
+    },
+    // Verificação do Google Search Console (defina GOOGLE_SITE_VERIFICATION no CI).
+    ...(process.env.GOOGLE_SITE_VERIFICATION
+      ? [
+          {
+            tagName: 'meta',
+            attributes: {
+              name: 'google-site-verification',
+              content: process.env.GOOGLE_SITE_VERIFICATION,
+            },
+          },
+        ]
+      : []),
     {
       tagName: 'link',
       attributes: { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
@@ -112,6 +132,7 @@ const config: Config = {
         blogTitle: 'Blog-Rust',
         blogDescription: 'Artigos sobre linguagem Rust e ecossistema',
         path: './blog-rust',
+        exclude: ['**/linkedin/**'],
         authorsMapPath: '../blog/authors.yml',
         tags: '../blog/tags.yml',
         blogSidebarCount: 'ALL',

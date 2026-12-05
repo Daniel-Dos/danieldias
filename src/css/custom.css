@@ -532,11 +532,15 @@ a[href*='/tags/']:hover,
 
 /* tables */
 .markdown table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid rgba(201, 150, 47, 0.18);
   border-radius: 10px;
-  overflow: hidden;
 }
 .markdown table thead tr {
   background: rgba(201, 150, 47, 0.14);
@@ -548,6 +552,79 @@ a[href*='/tags/']:hover,
 .markdown table th,
 .markdown table td {
   border-color: rgba(201, 150, 47, 0.14);
+}
+
+/* Tabela comparativa: cabe na largura e vira cards no mobile (sem rolagem) */
+.markdown .comparison-table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
+  overflow: visible;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid rgba(201, 150, 47, 0.18);
+  border-radius: 10px;
+}
+.markdown .comparison-table th,
+.markdown .comparison-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.markdown .comparison-table th:first-child,
+.markdown .comparison-table td:first-child {
+  width: 24%;
+}
+
+@media (max-width: 640px) {
+  .markdown .comparison-table,
+  .markdown .comparison-table tbody,
+  .markdown .comparison-table tr,
+  .markdown .comparison-table td {
+    display: block;
+    width: auto;
+  }
+  .markdown .comparison-table {
+    border: 0;
+    border-radius: 0;
+  }
+  .markdown .comparison-table thead {
+    display: none;
+  }
+  .markdown .comparison-table tr,
+  .markdown .comparison-table tr:nth-child(2n) {
+    margin: 0 0 0.85rem;
+    border: 1px solid rgba(201, 150, 47, 0.22);
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(201, 150, 47, 0.04);
+  }
+  .markdown .comparison-table td {
+    padding: 0.55rem 0.85rem;
+    border: 0;
+    border-top: 1px solid rgba(201, 150, 47, 0.12);
+    font-size: 0.95rem;
+  }
+  .markdown .comparison-table td:first-child {
+    padding: 0.6rem 0.85rem;
+    background: rgba(201, 150, 47, 0.14);
+    color: #f0d9a8;
+    border-top: 0;
+  }
+  .markdown .comparison-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.15rem;
+    color: #d8b56a;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .markdown .comparison-table td:first-child::before {
+    content: none;
+  }
 }
 
 /* ---------- Docs sidebar / menu ---------- */
