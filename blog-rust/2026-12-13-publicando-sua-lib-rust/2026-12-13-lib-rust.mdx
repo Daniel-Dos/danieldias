@@ -1,0 +1,231 @@
+---
+slug: publicando-sua-lib-rust
+title: "Publicando sua Lib Rust: Do Zero ao crates.io com CI/CD"
+authors: [daniel]
+tags: [rust, backend, crates-io, cicd, open-source]
+date: 2026-12-13
+image: https://daniel-dos.github.io/danieldias/img/social-crates-io.jpg
+description: "Aprenda a criar uma biblioteca Rust do zero, configurá-la corretamente e publicá-la no crates.io com automação via GitHub Actions e Trusted Publishing (OIDC)."
+---
+
+![banner](./img/crates-io.jpg)
+
+# Publicando sua Lib Rust: Do Zero ao crates.io com CI/CD
+
+Publicar sua primeira crate no crates.io é um rito de passagem na comunidade Rust. Se você já usou frameworks como o Spring Boot em Java, deve lembrar do ritual de inicialização: o ASCII art da logo junto com a versão e o nome da aplicação subindo no terminal. 
+
+Neste artigo prático, vamos construir do zero a biblioteca **`app-banner`**, uma lib leve, sem dependências e focada em Developer Experience, e publicá-la no registro oficial, configurando testes locais e automação completa com GitHub Actions e Trusted Publishing (OIDC).
+
+<!-- truncate -->
+
+:::tip Repositório Oficial
+Você pode consultar o código completo e a estrutura desta lib a qualquer momento no GitHub: [github.com/Daniel-Dos/app-banner](https://github.com/Daniel-Dos/app-banner) e conferir sua página no [crates.io/crates/app-banner](https://crates.io/crates/app-banner).
+:::
+
+---
+
+## 1. O Conceito: Bibliotecas vs. Binários e a Mágica das Macros
+
+Em Rust, existe uma diferença fundamental entre binários e bibliotecas:
+- Um binário possui uma função `fn main()` e pode ser executado diretamente.
+- Uma biblioteca (crate) expõe funções, structs ou macros para serem reutilizadas por outros projetos.
+
+O grande diferencial de uma boa lib utilitária em Rust é trabalhar para quem a consome. Em vez de exigir que o desenvolvedor configure textos manuais, nossa lib `app-banner` utiliza macros declarativas (`macro_rules!`) combinadas com as variáveis de ambiente do Cargo (`CARGO_PKG_NAME`, `CARGO_PKG_VERSION`, etc.). 
+
+Quando alguém chama a macro no seu próprio projeto CLI:
+```rust
+app_banner::print_banner!();
+```
+Ela extrai automaticamente os metadados do crate de quem está chamando, e não da biblioteca em si. O resultado visual gerado em runtime é este:
+
+```text
+ ███  ████  ████      ████   ███  █   █ █   █ █████ ████
+█   █ █   █ █   █     █   █ █   █ ██  █ ██  █ █     █   █
+█████ ████  ████  ███ ████  █████ █ █ █ █ █ █ ████  ████
+█   █ █     █         █   █ █   █ █  ██ █  ██ █     █  █
+█   █ █     █         ████  █   █ █   █ █   █ █████ █   █
+app-banner · v0.1.0
+Zero-dependency startup banner for Rust CLI applications
+Daniel Dias <8139890+Daniel-Dos@users.noreply.github.com>
+```
+
+---
+
+## 2. Preparando o `Cargo.toml` para o Registro
+
+Para publicar qualquer crate no crates.io, o manifesto da sua biblioteca (`Cargo.toml`) precisa conter metadados ricos e padronizados. O Cargo exige diversos campos para organizar a página oficial do pacote:
+
+```toml showLineNumbers
+[package]
+name = "app-banner"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+description = "Zero-dependency startup banner for Rust CLI applications"
+authors = ["Daniel Dias <8139890+Daniel-Dos@users.noreply.github.com>"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Daniel-Dos/app-banner"
+documentation = "https://docs.rs/app-banner"
+readme = "README.md"
+keywords = ["banner", "ascii-art", "cli", "terminal", "startup"]
+categories = ["command-line-interface", "text-processing"]
+
+[dependencies]
+# Zero dependências! Apenas a biblioteca padrão do Rust.
+```
+
+:::note Licenciamento Padrão
+O uso de `license = "MIT OR Apache-2.0"` é o padrão mais utilizado na comunidade, garantindo total flexibilidade jurídica e permissividade para quem for adotar sua biblioteca.
+:::
+
+---
+
+## 3. Estrutura do Código da Lib (`src/macros.rs`)
+
+Para entender como a macro captura os dados do projeto hospedeiro, veja uma versão simplificada de como a macro é exportada na biblioteca:
+
+```rust showLineNumbers
+#[macro_export]
+macro_rules! print_banner {
+    () => {
+        // env! lê em compile-time as variáveis do Cargo do projeto chamador
+        let name = env!("CARGO_PKG_NAME");
+        let version = env!("CARGO_PKG_VERSION");
+        let desc = env!("CARGO_PKG_DESCRIPTION");
+        
+        println!("{} v{}", name, version);
+        println!("{}", desc);
+    };
+}
+```
+
+### Como utilizá-la em uma aplicação CLI:
+No seu projeto final que consome a lib, basta adicioná-la nas dependências do `Cargo.toml`:
+```toml
+[dependencies]
+app-banner = "0.1.0"
+```
+E no seu `src/main.rs`:
+```rust showLineNumbers
+fn main() {
+    app_banner::print_banner!();
+    println!("Aplicação principal iniciada com sucesso!");
+}
+```
+
+---
+
+## 4. Validando e Empacotando Localmente
+
+Seguindo as boas práticas de tooling e publicação do ecossistema Rust, antes de enviar qualquer código para o registry público, devemos rodar nossa suíte de validação:
+
+1. **Testes, Linting e Formatação:**
+   ```bash showLineNumbers
+   cargo test --all-targets
+   cargo clippy --all-targets -- -D warnings
+   cargo fmt --all --check
+   ```
+2. **Simulação de empacotamento (`cargo package --dry-run`):**
+   O comando `cargo package` monta exatamente o arquivo compactado (`.crate`) que será enviado ao servidor. Rodar com `--dry-run` faz um teste a seco para certificar-se de que o Cargo empacota todos os arquivos necessários sem erros:
+   ```bash showLineNumbers
+   cargo publish --dry-run
+   ```
+
+---
+
+## 5. O Primeiro Publish Manual no crates.io
+
+Para fazer sua primeira publicação oficial de forma manual:
+1. Acesse [crates.io](https://crates.io) e faça login autenticando com sua conta do GitHub.
+2. Navegue até **Account Settings → Tokens → New Token**, atribua um nome descritivo e selecione os escopos `publish-new` e `publish-update`.
+3. No terminal da sua máquina, autentique o Cargo usando o token gerado:
+   ```bash showLineNumbers
+   cargo login
+   ```
+   *(Cole o token solicitado. Ele será armazenado de forma segura e local em `~/.cargo/credentials.toml`).*
+4. Por fim, publique sua crate para o mundo:
+   ```bash showLineNumbers
+   cargo publish
+   ```
+
+Em poucos minutos, sua crate estará disponível em [crates.io/crates/app-banner](https://crates.io/crates/app-banner), e o [docs.rs](https://docs.rs/app-banner/0.1.0/app_banner/) gerará automaticamente a documentação interativa da sua API.
+
+---
+
+## 6. Automatizando com GitHub Actions e Trusted Publishing (OIDC)
+
+Manter senhas estáticas e tokens de longa duração salvos em GitHub Secrets é um risco de segurança superado pelas práticas modernas de CI/CD. O crates.io agora suporta nativamente o Trusted Publishing via OIDC (OpenID Connect).
+
+Com o OIDC, o GitHub Actions realiza uma troca criptografada de tokens de curta duração diretamente com o crates.io no momento do deploy, eliminando credenciais estáticas.
+
+Crie o arquivo de workflow em `.github/workflows/ci.yml`:
+
+```yaml showLineNumbers
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*'] # Dispara automaticamente ao criar tags (ex: v0.1.1)
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --all-targets
+
+  publish:
+    name: publish to crates.io
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # Permissão obrigatória para o protocolo OIDC do crates.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+```
+
+### Como habilitar o Trusted Publishing no seu Repositório:
+1. Conclua o seu primeiro publish manual (Passo 5).
+2. Na página da sua crate no crates.io, vá em **Settings → Trusted Publishing**.
+  ![Painel de Configuração do Trusted Publishing](./img/trusted.png)
+3. Adicione a regra vinculando o seu repositório do GitHub (`Daniel-Dos/app-banner`), o arquivo de workflow (`ci.yml`) e o environment (`release`).
+
+4. Pronto! A partir de agora, para lançar uma nova versão da sua biblioteca basta atualizar a versão no `Cargo.toml`, criar uma tag git e dar push:
+   ```bash
+   git tag v0.1.1
+   git push origin master --tags
+   ```
+   O GitHub Actions validará os testes e publicará a nova versão na nuvem de forma 100% automatizada e segura.
+
+---
+
+## Como ficou o resultado final no crates.io
+
+Após realizar todo o processo de publicação e automação, veja como a biblioteca `app-banner` é exibida oficialmente no ecossistema:
+
+### 1. Página da Crate no crates.io
+![Visualização da crate no site do crates.io](./img/crates-io-site.png)
+
+---
+
+## Conclusão
+
+O ecossistema e o ferramental nativo de Rust, compostos pelo Cargo, Clippy, Registry público e automações modernas de CI, tornam a criação e a distribuição de bibliotecas open-source uma experiência fantástica. Desenvolver utilitários focados em DX, como o `app-banner`, consolida o aprendizado sobre o funcionamento interno das macros, o sistema de pacotes e a publicação profissional de software.
+
+Se quiser explorar o projeto completo, o código está disponível em [github.com/Daniel-Dos/app-banner](https://github.com/Daniel-Dos/app-banner).
+
+---
+
+Bons códigos! 🦀🚀
