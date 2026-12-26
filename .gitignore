@@ -24,3 +24,6 @@ yarn-error.log*
 # Artefatos locais de divulgação (carrossel/PDFs)
 /blog-rust/*/linkedin/
 /blog-rust/*/*.pdf
+
+# Material de referência local (não publicar)
+/blog/*/img/texto-referencia/
