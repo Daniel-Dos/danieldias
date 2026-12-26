@@ -1,0 +1,692 @@
+---
+slug: rust-go-java-alem-da-sintaxe
+title: "Rust vs Go vs Java: entendendo as diferenças além da sintaxe"
+authors: [daniel]
+tags: [rust, go, java, backend, arquitetura]
+date: 2026-12-25
+image: ./img/rust-go-java.jpeg
+description: "Uma comparação introdutória sobre memória, concorrência, tratamento de erros, tipagem, performance e ecossistema, com o mesmo problema resolvido em Rust, Go e Java."
+keywords: [Rust, Go, Java, comparação de linguagens, concorrência, gerenciamento de memória, backend]
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+![Rust, Go e Java: uma comparação honesta](./img/rust-go-java.jpeg)
+
+Rust, Go e Java resolvem o mesmo tipo de problema (construir software confiável) por caminhos bem diferentes. A sintaxe é só a primeira camada: embaixo dela estão escolhas sobre **memória, concorrência, erros, modelagem de dados, performance e ecossistema**.
+
+Este artigo é uma comparação introdutória para quem já programa em pelo menos uma linguagem e quer entender as outras sem entrar em guerra santa. A ideia é mostrar o mesmo problema resolvido nas três linguagens, explicar o que muda de uma implementação para outra e apontar vantagens e limitações sem declarar uma vencedora.
+
+<!-- truncate -->
+
+:::tip Repositório do exemplo
+Todo o código deste artigo está em [danieldias-rust-blog-examples/rust-vs-go-vs-java](https://github.com/Daniel-Dos/danieldias-rust-blog-examples/tree/master/rust-vs-go-vs-java). São três projetos pequenos que leem o mesmo CSV e imprimem exatamente a mesma saída.
+:::
+
+:::note Sobre esta comparação
+Não sou especialista em Rust e venho de Java e Go. As comparações aqui são didáticas e simplificadas: não são um benchmark nem um veredito sobre qual linguagem é melhor. Cada uma tem contexto, trade-offs e pontos fortes diferentes. Correções e sugestões são bem-vindas.
+:::
+
+---
+
+## 1. Introdução: três linguagens, três filosofias
+
+A forma mais rápida de resumir a proposta de cada uma:
+
+| Linguagem | Proposta principal | Onde costuma brilhar |
+|---|---|---|
+| **Go** | Simplicidade e entrega rápida | APIs, serviços, microsserviços e ferramentas de infraestrutura |
+| **Java** | Ecossistema e mercado gigantes | Sistemas corporativos, integrações e aplicações de grande porte |
+| **Rust** | Performance previsível com segurança de memória | Sistemas, CLI, infraestrutura e aplicações sensíveis a latência e corretude |
+
+As três são linguagens **compiladas e tipadas estaticamente**, com concorrência de primeira classe, ferramentas de build maduras e presença forte no backend. A diferença está em como cada comunidade decidiu lidar com os problemas do dia a dia.
+
+- **Go** aposta em um conjunto pequeno de conceitos, uma biblioteca padrão completa e um modelo de concorrência fácil de ler.
+- **Java** aposta em uma máquina virtual madura, um ecossistema enorme e décadas de ferramentas e bibliotecas para sistemas corporativos.
+- **Rust** aposta no sistema de tipos para garantir segurança de memória e de concorrência em tempo de compilação, sem abrir mão de performance nativa.
+
+Por isso não existe linguagem ideal para tudo: otimizar para simplicidade, para ecossistema ou para controle têm custos diferentes.
+
+### O mesmo problema nas três linguagens
+
+Para conectar as comparações, vamos usar um exemplo único: um programa que lê uma lista de pedidos, valida os dados, filtra os pedidos pagos e calcula o valor total.
+
+O arquivo `data/pedidos.csv` tem pedidos válidos e algumas linhas inválidas de propósito:
+
+```csv showLineNumbers
+id,cliente,valor_centavos,pago,forma_pagamento
+1,Ana,12990,true,pix:ana@example.com
+2,Bruno,4590,false,cartao:4242
+3,Carla,8990,true,cartao:1234
+8,Hugo,-100,true,pix:hugo@example.com
+```
+
+As três implementações produzem a mesma saída:
+
+```text
+Pedidos válidos: 8
+Pedidos pagos: 6
+Linhas inválidas: 3
+
+Pedidos pagos:
+  #1 Ana - R$ 129,90 (Pix: ana@example.com)
+  #3 Carla - R$ 89,90 (Cartao: 1234)
+  #4 Diego - R$ 150,00 (Pix: diego@example.com)
+  #6 Felipe - R$ 73,00 (Boleto: 341910001)
+  #7 Gabi - R$ 100,00 (Pix: gabi@example.com)
+  #11 Lia - R$ 64,00 (Pix: lia@example.com)
+
+Resumo por forma de pagamento:
+  Pix: 4 pedido(s), R$ 443,90
+  Cartao: 1 pedido(s), R$ 89,90
+  Boleto: 1 pedido(s), R$ 73,00
+
+Total pago (sequencial): R$ 606,80
+Total pago (concorrente): R$ 606,80
+```
+
+Cada aspecto deste programa aparece em uma seção do artigo:
+
+| Aspecto | Go | Java | Rust |
+|---|---|---|---|
+| Dados | `struct` e interface | `record` e `sealed interface` | `struct` e `enum` |
+| Erros | retorno `error` | exceção | `Result` e `?` |
+| Coleções | `for` explícito | Stream | Iterator |
+| Concorrência | goroutines e channel | virtual threads | Tokio |
+| Build | `go build` | Maven e JAR | Cargo |
+
+Com o exemplo em mente, vamos às diferenças.
+
+---
+
+## 2. Gerenciamento de memória
+
+![Ilustração sobre memória](./img/memoria.jpeg)
+
+Gerenciamento de memória é onde as filosofias ficam mais visíveis. Go e Java usam **Garbage Collector**; Rust usa **ownership e borrowing** verificados em tempo de compilação.
+
+![Comparação dos modelos de memória em Go, Java e Rust](./img/diagrama-memoria.svg)
+
+### Go: GC em runtime
+
+Go aloca valores em stack ou heap. O **escape analysis** do compilador decide se uma variável pode ficar na stack; se ela escapar para fora da função, vai para o heap. O Garbage Collector do Go trabalha de forma concorrente com a aplicação e recupera objetos sem referência.
+
+Na prática, você escreve código simples e o runtime cuida da liberação:
+
+```go showLineNumbers
+nomes := []string{"Ana"}
+nomes = append(nomes, "Bia")
+// o GC libera o que sobrar
+```
+
+O custo dessa comodidade é o próprio GC: ele existe, consome CPU e precisa de pausas curtas para sincronizar com a aplicação. Para a maioria dos serviços de rede, isso é um trade-off excelente.
+
+### Java: JVM, heap e GC
+
+Java compila para bytecode e roda na **JVM**. Objetos vivem no heap gerenciado; a JVM os coleta com coletores modernos como G1, ZGC e Shenandoah, cada um com características diferentes de pausa, throughput e uso de memória.
+
+```java showLineNumbers
+record Usuario(String nome) {}
+
+var usuario = new Usuario("Ana");
+// a JVM cuida do heap e do GC
+```
+
+Além do GC, a JVM oferece o **JIT** (compilação just-in-time), que interpreta o bytecode e otimiza trechos quentes durante a execução. Isso ajuda a performance em execuções longas, mas significa que uma aplicação Java carrega a JVM, aquece o código e gerencia um heap, o que impacta startup e consumo de memória.
+
+### Rust: ownership em compile-time
+
+Rust não tem Garbage Collector. Em vez disso, cada valor tem um **dono**; quando o dono sai de escopo, o valor é liberado via `Drop`. Empréstimos (`&` e `&mut`) permitem usar um valor sem transferir a posse, e o **borrow checker** garante que essas regras sejam respeitadas antes do programa rodar.
+
+```rust showLineNumbers
+let nome = String::from("Ana");
+let referencia = &nome; // empresta o valor
+// nome é liberado no fim do escopo (drop)
+```
+
+Isso dá memória previsível e performance nativa, mas exige o famoso aprendizado do borrow checker. E atenção: Rust **não significa ausência de gerenciamento de memória**. Ownership, borrowing, `Drop`, `Rc<RefCell<T>>`, ciclos de referência e `unsafe` existem; o modelo só torna boa parte das regras explícita e verificável em tempo de compilação.
+
+No projeto de exemplo, o Rust guarda os pedidos em um `Vec<Pedido>` e usa empréstimos (`&Pedido`) nos iterators; o Go usa slice e o GC; o Java usa `List<Pedido>` e records no heap da JVM.
+
+| Pergunta | Go | Java | Rust |
+|---|---|---|---|
+| Quem libera a memória? | GC do runtime | GC da JVM | `Drop`, no fim do escopo |
+| Quando a decisão acontece? | Em runtime | Em runtime | Em compile-time, na maior parte |
+| Há pausas de GC? | Sim, curtas | Depende do coletor | Não por GC |
+| Custo principal | Runtime e GC | JVM, heap e GC | Curva de aprendizado e verificações do compilador |
+
+---
+
+## 3. Concorrência e paralelismo
+
+![Ilustração sobre concorrência](./img/concorrencia.jpeg)
+
+Concorrência é a capacidade de lidar com várias tarefas ao mesmo tempo; paralelismo é executá-las simultaneamente em vários núcleos. As três linguagens oferecem modelos poderosos, mas com propostas bem diferentes.
+
+### Go: goroutines e channels
+
+Go criou as **goroutines**, tarefas leves agendadas pelo runtime da linguagem. Elas são multiplexadas em um número menor de threads do sistema operacional pelo scheduler GMP (`G` de goroutine, `M` de machine/thread, `P` de contexto de processamento).
+
+![Scheduler GMP do Go e comunicação por channels](./img/diagrama-concorrencia-go.svg)
+
+A comunicação entre goroutines costuma ser feita com **channels**, seguindo o lema do Go: não se comunique compartilhando memória; compartilhe memória se comunicando.
+
+No projeto de exemplo, o total concorrente cria uma goroutine por pedido pago e soma os resultados recebidos por um channel:
+
+```go showLineNumbers
+func TotalConcorrente(pedidos []Pedido) int64 {
+	valores := make(chan int64, len(pedidos))
+
+	var workers sync.WaitGroup
+	for _, pedido := range pedidos {
+		if !pedido.Pago {
+			continue
+		}
+
+		workers.Add(1)
+		go func(valor int64) {
+			defer workers.Done()
+			valores <- valor
+		}(pedido.ValorCentavos)
+	}
+
+	workers.Wait()
+	close(valores)
+
+	var total int64
+	for valor := range valores {
+		total += valor
+	}
+	return total
+}
+```
+
+Para dados compartilhados, Go também oferece `sync.Mutex`, `sync/atomic` e o `go test -race`, que ajuda a encontrar data races em testes.
+
+### Java: virtual threads e executores
+
+Java evoluiu de threads de plataforma (mapeamento 1:1 com threads do SO) para **virtual threads**, disponíveis a partir do Java 21. Uma virtual thread é uma tarefa leve gerenciada pela JVM: quando ela bloqueia em uma operação de I/O compatível, o runtime a desmonta e libera a **carrier thread** para executar outra tarefa.
+
+![Virtual threads, carrier threads e o desbloqueio em I/O](./img/diagrama-concorrencia-java.svg)
+
+O projeto usa `Executors.newVirtualThreadPerTaskExecutor()`, que cria uma virtual thread por tarefa:
+
+```java showLineNumbers
+public static long totalConcorrente(List<Pedido> pedidos)
+        throws InterruptedException, ExecutionException {
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        List<Future<Long>> futuros = pedidos.stream()
+                .filter(Pedido::pago)
+                .map(pedido -> executor.submit(() -> pedido.valorCentavos()))
+                .toList();
+
+        long total = 0;
+        for (var futuro : futuros) {
+            total += futuro.get();
+        }
+        return total;
+    }
+}
+```
+
+Para tarefas ligadas a CPU, threads de plataforma e pools tradicionais continuam fazendo sentido; virtual threads brilham em cargas com muitas operações bloqueantes.
+
+### Rust: threads, async/await e Tokio
+
+Rust oferece threads do sistema operacional na biblioteca padrão (`std::thread`) e um modelo assíncrono com `async`/`await`. Para código assíncrono em produção, o runtime mais usado é o **Tokio**, com executor multi-thread e scheduler work-stealing.
+
+![Tasks, executor do Tokio e a checagem de Send e Sync em compile-time](./img/diagrama-concorrencia-rust-tokio.svg)
+
+No projeto, o Tokio executa uma task por pedido pago e soma os resultados:
+
+```rust showLineNumbers
+pub async fn total_concorrente(pedidos: Arc<Vec<Pedido>>) -> i64 {
+    let mut tarefas = Vec::new();
+
+    for pedido in pedidos.iter().filter(|pedido| pedido.pago) {
+        let valor = pedido.valor_centavos;
+        tarefas.push(tokio::spawn(async move { valor }));
+    }
+
+    let mut total = 0;
+    for tarefa in tarefas {
+        total += tarefa.await.expect("tarefa falhou");
+    }
+    total
+}
+```
+
+O diferencial de Rust está no sistema de tipos: `Send` e `Sync` expressam no tipo se um valor pode ser transferido ou compartilhado entre threads. Em código `safe`, o compilador barra data races antes do programa rodar. Compartilhar estado mutável entre tasks normalmente envolve `Arc<Mutex<T>>`, de forma explícita e verificada.
+
+Também vale lembrar: `async` não é sinônimo de paralelismo. Tokio é um runtime assíncrono; para trabalho pesado de CPU, `spawn_blocking` ou uma biblioteca de paralelismo como Rayon costumam ser mais adequados.
+
+### Comparando os modelos
+
+| Aspecto | Go | Java | Rust com Tokio |
+|---|---|---|---|
+| Unidade leve | goroutine | virtual thread | task |
+| Agendamento | runtime do Go (GMP) | JVM + executor | runtime Tokio |
+| Comunicação | channels, mutex, atomics | `java.util.concurrent`, futures | channels, `Arc<Mutex<T>>`, tipos `Send`/`Sync` |
+| Data race em código comum | detectável com `-race` | evitável com API correta e disciplina | barrada em compile-time em código `safe` |
+| Ponto forte | simplicidade e legibilidade | maturidade e ecossistema | garantias expressas no sistema de tipos |
+
+Go e Java também têm mecanismos robustos; Rust se destaca por conseguir expressar muitas garantias de concorrência no próprio sistema de tipos.
+
+---
+
+## 4. Tratamento de erros
+
+![Ilustração sobre tratamento de erros](./img/tratamento-de-erros.jpeg)
+
+Cada linguagem trata falhas de um jeito diferente: Go devolve erros como valores, Java usa exceções e Rust devolve `Result` e `Option`.
+
+<Tabs groupId="linguagens">
+  <TabItem value="go" label="Go">
+
+```go showLineNumbers
+pago, err := strconv.ParseBool(campos[3])
+if err != nil {
+	return Pedido{}, fmt.Errorf("pago inválido: %s", campos[3])
+}
+
+pagamento, err := parsePagamento(campos[4])
+if err != nil {
+	return Pedido{}, err
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java showLineNumbers
+try {
+    pedidos.add(parsePedido(linha));
+} catch (IllegalArgumentException e) {
+    invalidas.add(new LinhaInvalida(numeroLinha, e.getMessage()));
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust" default>
+
+```rust showLineNumbers
+let valor_centavos = campos[2]
+    .trim()
+    .parse::<i64>()
+    .map_err(|_| format!("valor inválido: {}", campos[2]))?;
+
+if valor_centavos < 0 {
+    return Err(format!("valor inválido: {}", campos[2]));
+}
+```
+
+  </TabItem>
+</Tabs>
+
+### Go: erros como valores
+
+Em Go, erro é um valor do tipo `error`. Funções normalmente retornam `(resultado, error)` e quem chama decide o que fazer: propagar, envolver com contexto usando `%w`, tratar ou registrar.
+
+A grande vantagem é que o fluxo de erro fica visível no código. A desvantagem é a verbosidade: o famoso `if err != nil` aparece muitas vezes. `errors.Is` e `errors.As` ajudam a inspecionar erros envolvidos.
+
+No projeto, linhas inválidas não interrompem a execução: viram uma lista de `LinhaInvalida`, são impressas no `stderr` e o restante dos pedidos continua sendo processado.
+
+### Java: exceções
+
+Java usa exceções, que separam o caminho feliz do tratamento de erro e carregam stack trace. Existem exceções checked e unchecked, e blocos `try`/`catch`/`finally` e `try-with-resources` cuidam do fluxo e do fechamento de recursos.
+
+No exemplo, cada linha inválida lança `IllegalArgumentException`, capturada no laço que carrega o arquivo. Isso deixa o parser simples e concentra o tratamento em um ponto. A desvantagem é que exceções podem esconder fluxos de controle se forem usadas para tudo; em APIs públicas, vale documentar bem quais exceções podem escapar.
+
+### Rust: `Result`, `Option` e o operador `?`
+
+Rust não tem exceções para erros recuperáveis. Uma função que pode falhar retorna `Result<T, E>`; uma função que pode não ter valor retorna `Option<T>`. O operador `?` propaga o erro de forma concisa, convertendo tipos quando os traits apropriados estão implementados.
+
+A experiência é explícita: o compilador cobra o tratamento de `Result` e `Option`, e o código deixa claro onde a falha pode acontecer. O custo aparece em funções com muitos passos, que podem ficar verbosas sem bons combinadores; bibliotecas como `thiserror` (para bibliotecas) e `anyhow` (para aplicações) ajudam bastante.
+
+Para bugs e estados impossíveis, Rust usa `panic!`, `assert!` e `expect`; a linha entre erro recuperável e erro de programação é mais nítida do que em Java ou Go.
+
+| Aspecto | Go | Java | Rust |
+|---|---|---|---|
+| Mecanismo | `error` como valor | exceções | `Result`/`Option` |
+| Controle do fluxo | explícito no código | captura em `try`/`catch` | explícito no tipo e com `?` |
+| Esquecer de tratar? | fácil de ignorar com `_` | pode escapar até o topo | compilador cobra |
+| Verbosidade | alta no caminho feliz | menor no caminho feliz | média, com auxílio de combinadores |
+
+---
+
+## 5. Tipagem e modelagem de dados
+
+![Ilustração sobre tipagem](./img/tipagem.jpeg)
+
+As três linguagens são tipadas estaticamente, mas modelam problemas de formas diferentes: Go tem interfaces implícitas, Java tem classes, records e sealed interfaces, e Rust tem structs, enums e traits.
+
+No projeto, a forma de pagamento foi modelada assim:
+
+<Tabs groupId="linguagens">
+  <TabItem value="go" label="Go">
+
+```go showLineNumbers
+type Pagamento interface {
+	Nome() string
+	Descricao() string
+}
+
+type Pix struct{ Chave string }
+
+func (Pix) Nome() string { return "Pix" }
+
+func (p Pix) Descricao() string { return "Pix: " + p.Chave }
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java showLineNumbers
+public sealed interface Pagamento permits Pix, Cartao, Boleto {
+    String nome();
+    String descricao();
+}
+
+public record Pix(String chave) implements Pagamento {
+    @Override
+    public String nome() { return "Pix"; }
+
+    @Override
+    public String descricao() { return "Pix: " + chave; }
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust" default>
+
+```rust showLineNumbers
+pub enum Pagamento {
+    Pix(String),
+    Cartao(String),
+    Boleto(String),
+}
+
+impl Pagamento {
+    pub fn nome(&self) -> &'static str {
+        match self {
+            Pagamento::Pix(_) => "Pix",
+            Pagamento::Cartao(_) => "Cartao",
+            Pagamento::Boleto(_) => "Boleto",
+        }
+    }
+}
+```
+
+  </TabItem>
+</Tabs>
+
+### Go: interfaces implícitas
+
+Em Go, uma interface é satisfeita **implicitamente**: `Pix` implementa `Pagamento` porque tem os métodos `Nome` e `Descricao`, sem precisar declarar `implements`. Isso favorece composição e interfaces pequenas, mas também significa que o acoplamento é verificado pelo conjunto de métodos, não por uma hierarquia explícita.
+
+Go não tem herança de classes nem enums com variantes associadas como Rust; para union types, usa-se interfaces, structs e type switches.
+
+### Java: classes, records e sealed interfaces
+
+Java é nominal: para implementar uma interface, a classe precisa declarar isso. Records simplificam classes de dados imutáveis, e `sealed interface` + `permits` permitem modelar variantes fechadas, combinando bem com pattern matching moderno.
+
+Java também tem herança de classes, o que ajuda em sistemas corporativos grandes, mas exige cuidado para não criar hierarquias profundas demais.
+
+### Rust: structs, enums e traits
+
+Rust tem `struct` para dados e `enum` como **soma de tipos**: um `Result<T, E>`, por exemplo, é um enum com duas variantes. `match` precisa cobrir todos os casos, então adicionar uma variante nova faz o compilador apontar os lugares que precisam ser atualizados.
+
+Traits funcionam de forma parecida com interfaces, mas podem ser implementados para tipos externos (respeitando as regras de coerência) e têm um papel central em generics e dispatch dinâmico (`dyn Trait`).
+
+### Generics merecem um capítulo à parte
+
+As três linguagens têm generics, mas com modelos diferentes:
+
+- **Go** tem generics mais simples, focados em type parameters e constraints; a linguagem prioriza legibilidade.
+- **Java** usa type erasure: o tipo genérico é verificado em compile-time, mas não existe em runtime da mesma forma que em Rust.
+- **Rust** usa traits e monomorphization: generics geram código especializado em compile-time, com zero custo de abstração, mas podem aumentar o tamanho do binário e o tempo de compilação.
+
+Nenhum modelo é melhor em tudo: é trade-off entre simplicidade, compatibilidade e controle.
+
+---
+
+## 6. Coleções e manipulação de dados
+
+![Ilustração sobre coleções](./img/colecoes.jpeg)
+
+Para filtrar pedidos pagos e somar os valores, cada linguagem usa o estilo que lhe é mais natural.
+
+<Tabs groupId="linguagens">
+  <TabItem value="go" label="Go">
+
+```go showLineNumbers
+func TotalSequencial(pedidos []Pedido) int64 {
+	var total int64
+	for _, pedido := range pedidos {
+		if pedido.Pago {
+			total += pedido.ValorCentavos
+		}
+	}
+	return total
+}
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```java showLineNumbers
+public static long totalSequencial(List<Pedido> pedidos) {
+    return pedidos.stream()
+            .filter(Pedido::pago)
+            .mapToLong(Pedido::valorCentavos)
+            .sum();
+}
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust" default>
+
+```rust showLineNumbers
+pub fn total_sequencial(pedidos: &[Pedido]) -> i64 {
+    pedidos
+        .iter()
+        .filter(|pedido| pedido.pago)
+        .map(|pedido| pedido.valor_centavos)
+        .sum()
+}
+```
+
+  </TabItem>
+</Tabs>
+
+### Go: loops explícitos
+
+Go incentiva o `for` explícito. É mais verboso, mas também é fácil de ler, depurar e prever o custo. O pacote `slices` (e o antigo `sort`) cobre operações comuns sem a necessidade de uma biblioteca externa de streams.
+
+### Java: Streams
+
+Streams permitem declarar pipelines de transformação e deixam a intenção clara. Um detalhe importante é que a pipeline é preguiçosa até a operação terminal (`sum`, `collect`, etc.), mas pode gerar boxing se você usar `Stream<T>` em vez de `IntStream`/`LongStream`. No exemplo, `mapToLong` evita esse problema e garante o tipo primitivo.
+
+### Rust: iterators preguiçosos
+
+Em Rust, iterators são preguiçosos e compõem bem: `filter`, `map` e `sum` viram código de máquina eficiente, normalmente comparável a um loop manual. É o famoso *zero-cost abstraction*: você escreve de forma declarativa e o compilador otimiza.
+
+Um cuidado importante: nem toda abstração é gratuita em todos os contextos. Alocações, clonagens, `collect` desnecessário e uso de `dyn Trait` em caminhos quentes podem custar caro. Medir continua sendo necessário em qualquer linguagem.
+
+| Aspecto | Go | Java | Rust |
+|---|---|---|---|
+| Estilo | loop explícito | Stream | Iterator |
+| Preguiçoso? | não se aplica | sim, até a operação terminal | sim |
+| Ponto forte | clareza e previsibilidade | expressividade e biblioteca padrão | composição e performance |
+| Cuidado | verbosidade | boxing e pipelines complexas | clonagens e coletas desnecessárias |
+
+---
+
+## 7. Performance e deploy
+
+![Ilustração sobre performance e deploy](./img/perfomance.jpeg)
+
+Performance não é só uma letra no benchmark. Em produção importam **startup, latência p99, throughput, uso de memória, tamanho do artefato, tempo de build e custo operacional**.
+
+![Fluxo de compilação, empacotamento e execução nas três linguagens](./img/diagrama-deploy.svg)
+
+### Go: binário único e startup rápido
+
+Go compila para código de máquina antes de rodar. O binário carrega o runtime da linguagem (GC, scheduler) embutido, mas não precisa de JVM nem de uma instalação externa. Isso dá startup rápido e deploy simples, principalmente em containers.
+
+```bash showLineNumbers
+CGO_ENABLED=0 go build -o app .
+./app
+```
+
+### Java: bytecode, JIT e GraalVM
+
+Java compila para bytecode e roda na JVM. O interpretador começa a executar imediatamente e o JIT compila trechos quentes para código nativo com o tempo. Em execuções longas, o resultado pode ser excelente; em processos curtos, o warmup e o tempo de subida da JVM pesam.
+
+```bash showLineNumbers
+mvn package
+java -jar target/pedidos.jar
+```
+
+GraalVM native-image muda esse cenário: compila a aplicação Java para um binário nativo, melhorando startup e consumo de memória ao custo de flexibilidade e tempo de build. Por isso é injusto dizer que “Java sempre tem startup lento”: depende do runtime, da aplicação e do modo de empacotamento.
+
+### Rust: AOT, previsibilidade e custo de compilação
+
+Rust compila para código de máquina via LLVM. Sem GC e sem runtime pesado, o binário tende a ter startup imediato, consumo de memória previsível e performance alta. Em troca, o tempo de compilação costuma ser maior e otimizações como LTO e `codegen-units` precisam ser dosadas.
+
+```bash showLineNumbers
+cargo build --release
+./target/release/pedidos
+```
+
+### O que considerar em produção
+
+- **Tipo de carga:** serviço de longa duração se beneficia de JIT; funções e CLIs se beneficiam de startup baixo.
+- **Memória:** heap da JVM, GC do Go e alocação em Rust têm perfis diferentes; meça RSS e latência, não só CPU.
+- **Deploy:** binário único simplifica imagem de container; JVM adiciona uma camada, mas oferece ferramentas maduras de observabilidade.
+- **Build:** tempo de compilação e tamanho do artefato entram no custo do time e da esteira de CI/CD.
+- **Benchmark honesto:** compare a mesma carga, no mesmo hardware, com warmup adequado e métricas de distribuição (p50, p95, p99), não só médias.
+
+O projeto deste artigo é pequeno de propósito. O tempo dele serve para ilustrar as APIs de concorrência e **não deve ser usado como benchmark** entre as linguagens.
+
+---
+
+## 8. Ecossistema e ferramentas
+
+![Ilustração sobre ecossistema](./img/ecosistema.jpeg)
+
+Ferramentas e bibliotecas fazem tanta diferença quanto a linguagem. Aqui as três têm histórias diferentes.
+
+<Tabs groupId="linguagens">
+  <TabItem value="go" label="Go">
+
+```bash showLineNumbers
+go mod tidy
+go vet ./...
+go test ./...
+```
+
+  </TabItem>
+  <TabItem value="java" label="Java">
+
+```bash showLineNumbers
+mvn test
+# ou ./gradlew test
+```
+
+  </TabItem>
+  <TabItem value="rust" label="Rust" default>
+
+```bash showLineNumbers
+cargo fmt --check
+cargo clippy -- -D warnings
+cargo test
+```
+
+  </TabItem>
+</Tabs>
+
+### Go: biblioteca padrão e simplicidade
+
+Go tem `go mod` para dependências, `go test` para testes, `go vet` para análise estática, `gofmt` para formatação e uma biblioteca padrão que já cobre HTTP, JSON, criptografia, testes e muito mais. Isso reduz a necessidade de escolher bibliotecas para tarefas básicas e ajuda times a manterem um estilo consistente.
+
+### Java: Maven, Gradle e um ecossistema enorme
+
+Java tem Maven e Gradle como gerenciadores de build, além de um ecossistema gigantesco: Spring, Jakarta EE, JPA, JUnit, bibliotecas de mensageria, observabilidade e integração. É uma vantagem enorme em sistemas corporativos, onde muitas vezes já existe uma stack padronizada e uma comunidade grande de profissionais.
+
+O custo é que projetos Java podem ficar mais pesados e com mais camadas, especialmente quando muitos frameworks entram em jogo. Records, sealed interfaces e melhorias recentes da linguagem ajudam a reduzir a verbosidade.
+
+### Rust: Cargo e maturidade por domínio
+
+Rust tem um tooling excelente: Cargo cuida de build, dependências, testes, docs e publicação; `rustfmt`, Clippy e Rust-analyzer completam o ambiente. O crates.io e o docs.rs tornam o consumo de bibliotecas simples.
+
+A maturidade do ecossistema varia por domínio: web e CLI têm bibliotecas muito boas (Axum, Actix Web, Clap, Serde, SQLx, Tokio), enquanto áreas mais específicas podem ter opções menos maduras ou menos padronizadas. Não é correto tratar todo o ecossistema Rust como “jovem”, mas também não é realista esperar a mesma amplitude do ecossistema Java em todos os nichos.
+
+No exemplo, o projeto Go não tem dependências externas, o projeto Java usa Maven com Java 26 e o projeto Rust usa Tokio. Os comandos de validação estão no [README do exemplo](https://github.com/Daniel-Dos/danieldias-rust-blog-examples/blob/master/rust-vs-go-vs-java/README.md).
+
+---
+
+## 9. Quando escolher cada linguagem?
+
+![Ilustração sobre quando escolher cada linguagem](./img/quando-escolher.jpeg)
+
+Não existe resposta universal, mas existem contextos em que cada linguagem tende a encaixar melhor.
+
+![Fluxograma de decisão por contexto](./img/diagrama-escolha.svg)
+
+### Go
+
+**Escolha Go quando** você quer entregar APIs, serviços e microsserviços com simplicidade, boa performance e um time pequeno conseguindo manter o código. A curva de aprendizado é suave, o deploy é simples e a concorrência é acessível.
+
+**Limitações:** generics mais simples, erros verbosos e menos expressividade para modelagens complexas com tipos. Para muitos serviços, isso é um recurso, não um defeito.
+
+### Java
+
+**Escolha Java quando** o contexto é corporativo, com integrações, legado, times grandes e necessidade de um ecossistema amplo e maduro. Spring, JPA, mensageria, observabilidade e uma enorme oferta de profissionais fazem diferença.
+
+**Limitações:** verbosidade (mesmo com records), startup e memória da JVM em alguns cenários, e complexidade de stacks muito grandes. GraalVM e melhorias recentes da linguagem e da JVM reduzem parte desses pontos.
+
+### Rust
+
+**Escolha Rust quando** performance previsível, segurança de memória e controle fino fazem diferença: CLI, infraestrutura, sistemas embarcados, serviços com requisitos apertados de latência ou correção, e componentes onde um bug de memória custa caro.
+
+**Limitações:** curva de aprendizado íngreme no começo (borrow checker e lifetimes), tempo de compilação maior em projetos grandes e ecossistema com maturidade variável por domínio. A produtividade inicial costuma ser menor até o time criar intimidade com o modelo de ownership.
+
+| Contexto | Linguagem que tende a encaixar | Por quê |
+|---|---|---|
+| API simples, time pequeno, entrega rápida | Go | poucos conceitos, stdlib forte, deploy simples |
+| Sistema corporativo com legado e integrações | Java | ecossistema e mercado, JVM madura, frameworks |
+| CLI, infraestrutura, performance e memória previsível | Rust | controle, segurança em compile-time, binário nativo |
+| Serviço com muitas conexões e I/O bloqueante | Go ou Java | goroutines ou virtual threads |
+| Componente crítico onde data race é inaceitável | Rust | garantias no sistema de tipos |
+
+A fraqueza de uma linguagem muitas vezes é o motivo de existência da outra.
+
+---
+
+## 10. Conclusão: não existe vencedora
+
+![Ilustração de conclusão](./img/conclusao.jpeg)
+
+Rust, Go e Java resolvem problemas reais de formas diferentes:
+
+- **Go** simplifica. Entrega rápido, lê fácil e resolve bem serviços e APIs.
+- **Java** amplia. Traz um ecossistema gigante, JVM madura e presença massiva no mercado.
+- **Rust** controla. Coloca segurança de memória e concorrência no sistema de tipos e entrega performance previsível.
+
+A escolha depende do contexto: o problema, o time, o ecossistema existente, os requisitos de latência, o custo operacional e o que precisa ser mantido nos próximos anos. Entender os trade-offs vale mais do que decorar uma tabela de características.
+
+Se quiser experimentar, clone o repositório e rode as três implementações com o mesmo CSV:
+
+```bash showLineNumbers
+git clone https://github.com/Daniel-Dos/danieldias-rust-blog-examples.git
+cd danieldias-rust-blog-examples/rust-vs-go-vs-java
+
+(cd go && go run . ../data/pedidos.csv)
+mvn -q -f java/pom.xml package
+java -jar java/target/pedidos.jar data/pedidos.csv
+cargo run --manifest-path rust/Cargo.toml -- data/pedidos.csv
+```
+
+Compare o código, mude o CSV, adicione um campo novo e veja o que muda em cada linguagem. Esse exercício simples ensina mais do que qualquer discussão sobre qual linguagem é “melhor”.
