@@ -132,7 +132,7 @@ const config: Config = {
         blogTitle: 'Blog-Rust',
         blogDescription: 'Artigos sobre linguagem Rust e ecossistema',
         path: './blog-rust',
-        exclude: ['**/linkedin/**'],
+        exclude: ['**/linkedin/**', '**/refencia/**'],
         authorsMapPath: '../blog/authors.yml',
         tags: '../blog/tags.yml',
         blogSidebarCount: 'ALL',
