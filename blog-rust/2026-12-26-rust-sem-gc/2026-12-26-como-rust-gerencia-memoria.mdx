@@ -1,0 +1,799 @@
+---
+slug: como-rust-gerencia-memoria-sem-garbage-collector
+title: "Como Rust gerencia memória sem Garbage Collector?"
+authors: [daniel]
+tags: [rust, memoria, gc, java, go, backend]
+date: 2026-12-26
+image: ./img/capa.jpeg
+description: "Ownership, stack e heap, borrowing, Drop e smart pointers: como Rust substitui o Garbage Collector por verificações em tempo de compilação, com exemplos executáveis."
+keywords: [Rust, gerenciamento de memória, ownership, borrowing, Drop, smart pointers, Garbage Collector, Java, Go]
+---
+
+![Capa do artigo: como Rust gerencia memória sem Garbage Collector](./img/capa.jpeg)
+
+Quem vem de Java ou Go está acostumado com uma divisão simples de responsabilidades: o programa aloca objetos e o **Garbage Collector** (GC) decide quando liberá-los. Em Rust não existe GC. Então quem faz o `free`?
+
+A resposta curta é que o **compilador** decide onde inserir a liberação, e o **modelo de ownership** garante que essas liberações sejam corretas. A resposta longa é o assunto deste artigo: stack e heap, `move`, `Copy`, `clone`, borrowing, lifetimes, `Drop`, smart pointers e, tão importante quanto, o que Rust **não** garante.
+
+<!-- truncate -->
+
+:::tip Repositório do exemplo
+Todo o código deste artigo está em [danieldias-rust-blog-examples/memoria-rust](https://github.com/Daniel-Dos/danieldias-rust-blog-examples/tree/master/memoria-rust). São quatro binários pequenos, sem dependências externas, mais doctests com exemplos que não compilam de propósito.
+:::
+
+:::note Sobre este artigo
+Este texto é didático e continua a discussão iniciada em [Rust para Iniciantes: Do Java & Go ao Zero-Cost (Parte 1)](/blog-rust/rust-para-iniciantes-java-go-parte-1). A ideia é aprofundar o que já foi introduzido sobre ownership e borrowing, sem transformar o texto em um benchmark nem em um veredito sobre qual linguagem é melhor. Os exemplos usam a toolchain Rust estável já instalada na máquina (sem `rust-toolchain.toml` e sem download de toolchain).
+:::
+
+---
+
+## 1. A pergunta: quem faz o `free`?
+
+Em **Java**, objetos vivem no heap da JVM e são coletados quando ficam inalcançáveis. Em **Go**, o runtime decide o que vai para o heap e o GC recupera o que não é mais referenciado. Em **C**, você chama `malloc` e `free` na mão, e qualquer erro de conta vira *use-after-free* ou *double free*. Em **Rust**, não há GC e também não há `free` manual no código comum: cada valor tem um dono e o compilador sabe exatamente quando esse dono sai de escopo.
+
+![Diagrama comparando GC em runtime, free manual e ownership verificado em compile-time](./img/diagrama-visao-geral.svg)
+
+A mecânica é mais simples do que parece. Quando você escreve:
+
+```rust title="src/main.rs" showLineNumbers
+fn main() {
+    let nome = String::from("Ana");
+    println!("{nome}");
+} // aqui o compilador insere a liberação de `nome`
+```
+
+o compilador não espera o programa rodar para descobrir que `nome` deixou de ser usado. Ele já sabe que `nome` é dono de uma `String` alocada no heap e que o escopo termina na chave `}`. Nesse ponto, o compilador insere uma chamada ao mecanismo de drop, que em algum momento chega ao allocator e devolve a memória. Não existe um GC em runtime varrendo o heap para descobrir isso.
+
+O modelo se apoia em três garantias que trabalham juntas:
+
+1. **Dono único:** cada valor tem um dono, e a posse pode ser transferida (`move`), mas não duplicada silenciosamente.
+2. **Empréstimos verificados:** referências (`&` e `&mut`) permitem usar o valor sem tomar posse, e o borrow checker garante que uma referência não sobrevive ao dono nem conflita com outra referência incompatível.
+3. **Destruição no ponto conhecido:** quando o dono sai de escopo, o valor é destruído via `Drop`. O mesmo mecanismo vale para arquivos, sockets, locks e transações, como vamos ver na seção 5.
+
+Por isso dizer que Rust "não tem gerenciamento de memória" é impreciso. Rust tem, sim: ele só foi movido, em grande parte, para o compilador. O custo também migra de lugar, do runtime para o tempo de compilação e para o design do código. E, como em toda linguagem, sobram casos que o modelo de tipos não resolve sozinho, que é o motivo de existirem `Rc`, `Arc`, `unsafe` e até vazamentos de memória em código seguro.
+
+---
+
+## 2. Stack, heap e o layout de um `String`
+
+Antes de falar de posse, vale lembrar onde os dados vivem.
+
+A **stack** (pilha) é uma região de memória organizada como uma pilha de pratos: alocar e liberar é só mexer no topo, o que é muito rápido. O preço é que o tamanho de cada valor precisa ser conhecido em tempo de compilação e o tempo de vida é o do escopo. O **heap** é uma área maior e mais flexível: o allocator encontra um espaço livre, e esse espaço pode viver além do escopo que o criou. O preço é o custo da alocação, da liberação e da indireção.
+
+![Diagrama mostrando um String na stack com ponteiro, tamanho e capacidade apontando para bytes no heap](./img/diagrama-stack-heap.svg)
+
+O tipo `String` é um bom exemplo porque mistura os dois lugares. Na stack fica um cabeçalho com três campos: um ponteiro para os bytes no heap, o tamanho usado (`len`) e a capacidade reservada (`capacity`). Os bytes em si ficam no heap. Por isso `size_of::<String>()` é 24 em uma máquina de 64 bits (três palavras), independentemente de o texto ter 4 ou 4000 bytes.
+
+O `&str` é diferente: é uma fatia, com um ponteiro e um tamanho, sem posse. Ocupa 16 bytes na stack em 64 bits. `Box<T>` guarda um único valor no heap e deixa só um ponteiro na stack, o que costuma ser 8 bytes. `Vec<T>` repete a ideia de `String`: ponteiro, tamanho e capacidade.
+
+O binário `stack_heap` mostra isso na prática:
+
+```rust title="src/bin/stack_heap.rs" showLineNumbers
+use std::mem::size_of;
+
+fn main() {
+    println!("size_of::<String>()   = {}", size_of::<String>());
+    println!("size_of::<&str>()     = {}", size_of::<&str>());
+    println!("size_of::<Box<u8>>()  = {}", size_of::<Box<u8>>());
+    println!("size_of::<Vec<i32>>() = {}", size_of::<Vec<i32>>());
+
+    // A variavel fica na stack. O conteudo dela aponta para o heap.
+    // O endereco exibido muda a cada execucao: ele nao faz parte do contrato.
+    let mut texto = String::from("Rust");
+    println!("conteudo = {texto:?}");
+    println!("na stack: aponta para o heap em {:p}", texto.as_ptr());
+    println!("len      = {} bytes", texto.len());
+    println!("capacity = {} bytes", texto.capacity());
+    println!("bytes no heap: {:?}", texto.as_bytes());
+
+    texto.push_str(" sem GC");
+    println!("len      = {}", texto.len());
+    println!("capacity = {}", texto.capacity());
+}
+```
+
+Uma execução produz algo assim (os endereços variam a cada rodada):
+
+```text showLineNumbers
+size_of::<String>()   = 24
+size_of::<&str>()     = 16
+size_of::<Box<u8>>()  = 8
+size_of::<Vec<i32>>() = 24
+
+=== String ===
+conteudo = "Rust"
+na stack: aponta para o heap em 0x5ab979fe4d60
+len      = 4 bytes (tamanho do texto)
+capacity = 4 bytes (espaco reservado no heap)
+bytes no heap: [82, 117, 115, 116]
+
+depois de push_str(" sem GC"):
+len      = 11
+capacity = 11
+```
+
+:::note Capacidade não é contrato
+Os valores exibidos para `len` e `capacity` são detalhes de implementação e podem variar entre versões do compilador e entre allocators. O que importa é a relação: `len` é quanto está em uso, `capacity` é quanto já foi reservado, e o ponteiro na stack aponta para os bytes no heap. Já `size_of::<String>() = 24` em 64 bits é estável o suficiente para servir de modelo mental, mas quem precisa de garantia de layout usa `std::mem::size_of` e `repr` apropriado em vez de assumir.
+:::
+
+Na prática, isso explica por que mover uma `String` é barato: o que muda de dono são os três campos na stack, não os bytes no heap. Também explica por que `clone()` de uma `String` custa mais: ele aloca um novo espaço no heap e copia os bytes. E explica por que tipos de tamanho conhecido em tempo de compilação, como `i32`, `bool`, `char` e structs feitas deles, cabem direto na stack sem indireção.
+
+:::tip Exercício rápido
+Sem rodar, responda: `let a = [0u8; 1024];` e `let b = Box::new([0u8; 1024]);` ocupam quanto na stack, aproximadamente? E se você mover `a` ou `b` para outra variável, o que é copiado?
+
+<details>
+<summary>Ver resposta</summary>
+
+`a` é um array fixo de 1024 bytes e vive inteiro na stack, então mover copia 1024 bytes. `b` é uma `Box`: na stack fica só o ponteiro (8 bytes em 64 bits) e os 1024 bytes ficam no heap; mover a `Box` copia apenas o ponteiro. É a diferença entre tamanho conhecido em compile-time e dados dinâmicos no heap.
+</details>
+:::
+
+---
+
+## 3. Ownership na prática: move, copy e clone
+
+As regras de ownership costumam ser resumidas em três frases:
+
+1. Cada valor em Rust tem exatamente um dono.
+2. Só pode existir um dono por vez.
+3. Quando o dono sai de escopo, o valor é liberado.
+
+A consequência mais visível aparece em uma atribuição simples:
+
+```rust title="src/bin/move_copy_clone.rs" showLineNumbers
+let s1 = String::from("dados");
+let s2 = s1;
+println!("depois de let s2 = s1: s2 = {s2:?}");
+```
+
+Aqui acontece um **move**. `s2` passa a ser dono dos bytes no heap, `s1` deixa de ser válido. O compilador não libera nada nesse momento; ele simplesmente invalida `s1` para que o mesmo ponteiro não seja liberado duas vezes. Se `s1` e `s2` continuassem ambos válidos, cada um teria o direito de liberar a mesma região no fim do escopo, o que seria um *double free*.
+
+Se você tentar usar `s1` depois do move, o erro é o `E0382`:
+
+```text showLineNumbers
+error[E0382]: borrow of moved value: `s1`
+ --> src/main.rs:4:15
+  |
+2 |     let s1 = String::from("dados");
+  |         -- move occurs because `s1` has type `String`,
+  |            which does not implement the `Copy` trait
+3 |     let s2 = s1;
+  |              -- value moved here
+4 |     println!("{s1}");
+  |               ^^^^ value borrowed here after move
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+3 |     let s2 = s1.clone();
+  |                ++++++++
+```
+
+A mensagem já sugere uma saída, mas existem pelo menos três formas de corrigir, e cada uma tem um custo diferente:
+
+- **Emprestar:** `let s2 = &s1;` cria uma referência, não uma nova posse. O custo é zero de alocação, e `s1` continua dono. É a opção preferida quando você só quer ler.
+- **Clonar:** `let s2 = s1.clone();` cria uma cópia profunda, com um novo espaço no heap. Resolve quando ambos precisam possuir os dados de forma independente, mas custa alocação e cópia.
+- **Reorganizar:** mover o valor e não tentar usá-lo depois, ou devolvê-lo de uma função. Às vezes a solução é só mudar o fluxo para que a posse siga o caminho natural.
+
+Tipos triviais seguem outra regra. Se um tipo implementa o trait `Copy`, a atribuição copia os bits em vez de invalidar a origem:
+
+```rust title="src/bin/move_copy_clone.rs" showLineNumbers
+#[derive(Debug, Clone, Copy)]
+struct Coordenada {
+    x: i32,
+    y: i32,
+}
+
+let a = 10;
+let b = a;
+println!("inteiro: a = {a}, b = {b}");
+
+let c1 = Coordenada { x: 1, y: 2 };
+let c2 = c1;
+println!("struct Copy: c1 = {c1:?}, c2 = {c2:?}");
+```
+
+Inteiros, pontos flutuantes, `bool`, `char` e tuplas de tipos `Copy` são copiados assim. O trait é uma promessa de que a cópia bit a bit é suficiente. Tipos que gerenciam um recurso, como `String`, `Vec` e `Box`, não são `Copy`: copiar o ponteiro sem mais nada levaria ao double free. Um tipo também não pode implementar `Copy` e `Drop` ao mesmo tempo, porque as duas coisas dizem respeito a quem libera o recurso.
+
+`Clone` é o contrário de `Copy` em intenção: em vez de ser implícito e barato, é explícito e pode ser caro. O método `.clone()` chama uma implementação que pode alocar, copiar e até fazer outras coisas. Para `String`, é uma cópia profunda: os ponteiros das duas strings são diferentes, como o binário confirma:
+
+```text showLineNumbers
+=== Clone: copia profunda explicita ===
+original = "config", copia = "config", mesmo ponteiro? false
+clone de struct: r1 = Relatorio { titulo: "base" }, r2 = Relatorio { titulo: "base" }
+```
+
+Passar e devolver valores em funções segue a mesma lógica:
+
+```rust title="src/bin/move_copy_clone.rs" showLineNumbers
+/// Toma posse do texto. Quem chamou nao pode mais usa-lo.
+fn consumir(texto: String) -> usize {
+    texto.len()
+}
+
+/// Devolve a posse do texto para quem chamou.
+fn devolver(texto: String) -> String {
+    texto
+}
+
+let relatorio = Relatorio {
+    titulo: String::from("faturamento"),
+};
+let tamanho = consumir(relatorio.titulo);
+println!("consumir tomou posse e mediu {tamanho} bytes");
+
+let devolvido = devolver(s2);
+println!("devolver retornou a posse: {devolvido:?}");
+```
+
+Repare no detalhe do `relatorio.titulo`: mover um campo de dentro de uma struct é um **move parcial**. O campo `titulo` passa para `consumir`, e `relatorio` deixa de poder ser usado como um todo, a menos que você o reconstrua. Na prática, é mais comum receber `&str` ou `&Relatorio` quando a função só precisa ler. Guarde essa ideia para a próxima seção.
+
+![Diagrama mostrando a atribuição com Copy, com move e com clone](./img/diagrama-move-copy-clone.svg)
+
+:::caution Clone não é solução universal
+`.clone()` faz o código compilar e às vezes até é necessário, mas esconder o problema atrás de clones espalhados costuma indicar que o desenho de posse e empréstimo pode melhorar. Antes de clonar, pergunte se a função precisa mesmo possuir o valor. A regra prática é: emprestar para ler, emprestar mutavelmente para modificar, possuir quando o valor precisa continuar vivo depois. O Clippy tem lints que ajudam a pegar clones e empréstimos desnecessários.
+:::
+
+---
+
+## 4. Borrowing e lifetimes sem medo
+
+Emprestar um valor evita mover a posse. Existem duas formas:
+
+- **`&T`**, referência compartilhada (imutável): permite ler o valor, e várias podem existir ao mesmo tempo.
+- **`&mut T`**, referência mutável: permite ler e alterar, mas é exclusiva.
+
+A regra central do borrow checker é: em qualquer momento, para um mesmo valor, você pode ter **várias referências imutáveis OU uma referência mutável**, nunca as duas coisas. É a mesma ideia de um leitor recorrente com anotações: você pode ter vários leitores simultâneos, ou um editor exclusivo, mas não os dois ao mesmo tempo.
+
+```rust title="src/lib.rs" showLineNumbers
+/// Mede o tamanho de um texto em UTF-8 sem tomar posse dele.
+pub fn tamanho_em_bytes(texto: &str) -> usize {
+    texto.len()
+}
+
+/// Acrescenta um sufixo a um texto usando emprestimo mutavel.
+pub fn adicionar_sufixo(texto: &mut String, sufixo: &str) {
+    texto.push_str(sufixo);
+}
+```
+
+Se você tentar mutar enquanto uma leitura está viva, o erro é o `E0502`:
+
+```rust title="Não compila (compile_fail, E0502)" showLineNumbers
+let mut nomes = vec![String::from("Ana")];
+let primeiro = &nomes[0]; // emprestimo imutavel ativo
+nomes.push(String::from("Bia")); // erro: nao pode emprestar como mutavel
+println!("{primeiro}");
+```
+
+```text showLineNumbers
+error[E0502]: cannot borrow `nomes` as mutable because it is also
+              borrowed as immutable
+  |
+3 | let primeiro = &nomes[0];
+  |                 ----- immutable borrow occurs here
+4 | nomes.push(String::from("Bia"));
+  | ^^^^^ mutable borrow occurs here
+5 | println!("{primeiro}");
+  |          -------- immutable borrow later used here
+```
+
+E se você tentar criar dois empréstimos mutáveis ao mesmo tempo, o erro é o `E0499`:
+
+```rust title="Não compila (compile_fail, E0499)" showLineNumbers
+let mut nomes = vec![String::from("Ana")];
+let a = &mut nomes;
+let b = &mut nomes; // erro: segundo emprestimo mutavel
+a.push(String::from("Bia"));
+b.push(String::from("Caio"));
+```
+
+### NLL: o empréstimo termina no último uso
+
+O borrow checker moderno usa **NLL** (*Non-Lexical Lifetimes*): o tempo de vida de um empréstimo termina no último ponto em que a referência é realmente usada, não necessariamente no fim do bloco. Isso permite escrever:
+
+```rust title="src/main.rs" showLineNumbers
+let mut nomes = vec![String::from("Ana")];
+let primeiro = nomes[0].len();
+nomes.push(String::from("Bia"));
+println!("primeiro len = {primeiro}");
+```
+
+Aqui não há empréstimo ativo durante o `push`, porque `nomes[0].len()` terminou antes. O mesmo estilo aparece quando você copia o valor para fora do empréstimo (`to_string()`) ou quando reorganiza o código para que a leitura venha antes da escrita.
+
+![Linha do tempo de empréstimos mostrando o empréstimo imutável terminando no último uso antes da mutação](./img/diagrama-borrow-timeline.svg)
+
+### O que lifetimes realmente representam
+
+Lifetimes são a parte que mais assusta, e boa parte do medo some quando fica claro o que elas **não** são. Um lifetime (`'a`) não é um contador em runtime nem um garbage collector; é uma anotação que descreve uma **relação entre tempos de vida** verificada em tempo de compilação. Na maioria dos casos o compilador infere tudo sozinho por *elision*.
+
+Quando uma função recebe duas referências e devolve uma delas, o compilador precisa saber a qual entrada a saída está ligada:
+
+```rust title="src/main.rs" showLineNumbers
+fn maior<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.len() >= b.len() { a } else { b }
+}
+```
+
+A anotação diz: "a referência devolvida é válida pelo menos enquanto `a` e `b` forem válidas". É por isso que não é possível devolver uma referência para um valor local criado dentro da função:
+
+```rust title="Não compila (compile_fail, E0515)" showLineNumbers
+fn cria() -> &'static String {
+    let local = String::from("local");
+    &local // erro: nao pode devolver referencia para variavel local
+}
+```
+
+O compilador barra porque `local` é liberado no fim de `cria`, e a referência devolvida ficaria pendurada. Em Java ou Go esse tipo de retorno nem costuma ser expresso; o GC manteria o objeto vivo enquanto houvesse referência. Em Rust, a solução é devolver um valor com posse (`String`) ou aceitar uma referência de entrada e devolver uma fatia dela (`&str`), amarrando a saída ao tempo de vida da entrada.
+
+Structs também podem pedir empréstimos:
+
+```rust title="src/main.rs" showLineNumbers
+struct Resumo<'a> {
+    titulo: &'a str,
+    trecho: &'a str,
+}
+
+fn ler_resumo<'a>(texto: &'a str) -> Resumo<'a> {
+    Resumo {
+        titulo: "linha",
+        trecho: &texto[..texto.len().min(10)],
+    }
+}
+
+fn main() {
+    let original = String::from("Rust verifica emprestimos");
+    let resumo = ler_resumo(&original);
+    println!("{}: {}", resumo.titulo, resumo.trecho);
+}
+```
+
+Aqui `Resumo<'a>` deixa explícito que a struct não é dona dos textos: ela empresta de quem os criou, e o compilador garante que a struct não dure mais que o dono.
+
+O lifetime `'static` significa que a referência é válida durante toda a execução do programa. É o caso de literais de texto como `"linha"`, que ficam embutidos no binário. Um bound `T: 'static` não quer dizer que `T` precisa viver para sempre em memória; quer dizer que o tipo não contém empréstimos curtos, podendo ser um valor com posse como `String`. Essa confusão é comum e vale ter a distinção em mente: `'static` descreve uma restrição de tipo, não um vazamento.
+
+:::tip Empreste cedo, clone tarde
+Se você se pegar colocando `.clone()` em tudo para agradar o compilador, experimente trocar o parâmetro de `String` para `&str` e de `&String` para `&str`. A regra de *deref coercion* faz `&String` virar `&str` automaticamente, e funções que só leem ficam mais flexíveis. Deixe o `String` com posse para quando o valor precisa ser armazenado ou devolvido.
+:::
+
+---
+
+## 5. `Drop`: o `free` invisível e o RAII
+
+O trait `Drop` é onde a liberação acontece. Qualquer tipo pode implementá-lo e definir o que faz quando um valor dono sai de escopo:
+
+```rust title="src/bin/drop_order.rs" showLineNumbers
+struct Recurso {
+    nome: &'static str,
+}
+
+impl Drop for Recurso {
+    fn drop(&mut self) {
+        let nome = self.nome;
+        println!("drop: {nome}");
+    }
+}
+```
+
+Esse padrão é conhecido como **RAII** (*Resource Acquisition Is Initialization*): o recurso é adquirido na criação do valor e liberado no `Drop`. O `Drop` não serve só para memória. `File` fecha o descritor, `TcpStream` fecha o socket, `MutexGuard` libera o lock, transações de banco podem fazer rollback se não houver commit. Tudo isso acontece mesmo em caminhos de erro e em retornos antecipados, porque o `Drop` roda na saída de escopo.
+
+A ordem de liberação é bem definida e vale memorizar:
+
+- Variáveis locais são liberadas em **ordem inversa** à da declaração.
+- Campos de uma struct são liberados na **ordem de declaração**, depois que o próprio `Drop` da struct roda.
+- Escopos internos são liberados antes dos externos.
+- `drop(valor)` antecipa a liberação, movendo o valor para dentro da função `std::mem::drop`.
+
+O binário `drop_order` demonstra os três casos:
+
+```rust title="src/bin/drop_order.rs" showLineNumbers
+struct Sessao {
+    _a: Recurso,
+    _b: Recurso,
+}
+
+fn main() {
+    println!("inicio do main");
+    let _externa = Recurso { nome: "externa" };
+
+    {
+        println!("  entrando no escopo interno");
+        let _interna = Recurso { nome: "interna" };
+        println!("  saindo do escopo interno (interna sera liberada aqui)");
+    }
+    println!("depois do escopo interno");
+
+    let _primeira = Recurso { nome: "primeira" };
+    let segunda = Recurso { nome: "segunda" };
+    println!("antes do drop explicito de segunda");
+    drop(segunda);
+    println!("depois do drop explicito de segunda");
+
+    let _sessao = Sessao {
+        _a: Recurso { nome: "campo a" },
+        _b: Recurso { nome: "campo b" },
+    };
+    println!("fim do main (o restante e liberado em ordem inversa)");
+}
+```
+
+Saída:
+
+```text showLineNumbers
+inicio do main
+  entrando no escopo interno
+  saindo do escopo interno (interna sera liberada aqui)
+drop: interna
+depois do escopo interno
+antes do drop explicito de segunda
+drop: segunda
+depois do drop explicito de segunda
+fim do main (o restante e liberado em ordem inversa)
+drop: campo a
+drop: campo b
+drop: primeira
+drop: externa
+```
+
+Observe três detalhes. Primeiro, `interna` foi liberada ao sair do bloco interno, antes de `depois do escopo interno`. Segundo, `drop(segunda)` liberou `segunda` no ponto exato da chamada, e não no fim do `main`; a função `drop` é só uma forma de consumir o valor e forçar o `Drop` agora. Terceiro, no fim do `main`, os campos de `Sessao` caíram em ordem de declaração (`campo a`, depois `campo b`) e as demais variáveis em ordem inversa de declaração (`primeira`, depois `externa`).
+
+![Diagrama da ordem de drop com escopos aninhados, ordem inversa de variáveis e ordem de declaração de campos](./img/diagrama-drop-order.svg)
+
+### `Copy` versus `Drop`
+
+Um tipo que implementa `Copy` não pode implementar `Drop`. A razão é lógica: se o valor pode ser copiado silenciosamente, cada cópia precisaria liberar o recurso, e não haveria um dono único para decidir a hora. Enquanto `Copy` é para dados triviais sem posse de recurso, `Drop` é justamente para tipos que gerenciam algo. Structs que contêm campos com `Drop` também não podem ser `Copy`.
+
+### `ManuallyDrop`, `mem::forget` e vazamento controlado
+
+Às vezes você precisa impedir que o `Drop` rode. Existem ferramentas para isso:
+
+- `std::mem::forget(valor)` consome o valor e não executa o `Drop`. É código seguro, e o vazamento é intencional (útil para transferir posse a código C via FFI, por exemplo).
+- `ManuallyDrop<T>` envolve um valor e impede a liberação automática; você controla quando chamar `Drop::drop` ou `ManuallyDrop::into_inner`.
+- `Box::leak` devolve um `&'static mut T` e "esquece" a alocação de propósito, cedendo a posse ao programa inteiro.
+
+Essas operações não causam comportamento indefinido: vazamento de memória é considerado *safe* em Rust. Segurança de memória e ausência de vazamento são propriedades diferentes, e vale não misturar as duas.
+
+### Panic, unwind e abort
+
+Quando ocorre um `panic!`, o comportamento padrão é **unwind**: a pilha é desenrolada, os `Drop`s dos valores vivos são executados e o processo (ou a thread) termina. Isso é o que torna o RAII confiável também em pânico. Se o binário for compilado com `panic = "abort"`, o processo termina na hora e os destrutores não rodam. Em `unsafe`, um pânico durante o unwind pode causar comportamento indefinido se um invariante de segurança for quebrado; por isso bibliotecas que expõem `extern "C"` precisam de cuidado com `catch_unwind`.
+
+---
+
+## 6. Quando um dono não é suficiente: smart pointers
+
+O modelo de dono único resolve a maioria dos casos, mas existem três situações em que ele não basta: dados que precisam de vários donos, dados que precisam ser mutados através de uma referência compartilhada e dados que precisam atravessar threads. Para isso existem os **smart pointers**: tipos que implementam `Deref` e `Drop` e adicionam capacidades ao ponteiro.
+
+![Árvore de decisão para escolher entre Box, Rc, RefCell, Arc, Mutex e Weak](./img/diagrama-smart-pointers.svg)
+
+### `Box<T>`
+
+`Box<T>` é o smart pointer mais simples: aloca um valor no heap e mantém a posse única. Serve para reduzir o tamanho de uma struct, para tipos recursivos (um `Box` quebra o ciclo de tamanho infinito) e para `dyn Trait`. Não adiciona contagem de referências nem checagem em runtime; é basicamente um dono com indireção.
+
+### `Rc<T>`
+
+`Rc<T>` (*Reference Counting*) permite vários donos na mesma thread. Cada `Rc::clone` incrementa um contador não atômico, e o valor é liberado quando o contador chega a zero. O contador fica junto com o valor no heap, então `Rc<T>` tem o custo do contador e da indireção. Como a contagem não é atômica, `Rc<T>` não implementa `Send` nem `Sync`: o compilador impede usá-lo entre threads.
+
+### `RefCell<T>` e mutabilidade interior
+
+Rust permite mutar um valor através de uma referência compartilhada usando **mutabilidade interior**. `RefCell<T>` faz isso movendo a checagem de empréstimo de compile-time para runtime: `borrow()` devolve uma referência imutável, `borrow_mut()` devolve uma mutável, e se as regras forem violadas em runtime o programa entra em `panic!`. `RefCell` não é `Sync`, então não é seguro compartilhá-lo entre threads. A combinação `Rc<RefCell<T>>` é o padrão de estado compartilhado mutável em código de thread única.
+
+```rust title="src/bin/smart_pointers.rs" showLineNumbers
+use std::cell::RefCell;
+use std::rc::Rc;
+
+let compartilhado = Rc::new(String::from("config compartilhada"));
+let copia1 = Rc::clone(&compartilhado);
+let copia2 = Rc::clone(&compartilhado);
+println!("strong_count com 3 donos = {}", Rc::strong_count(&compartilhado));
+drop(copia1);
+drop(copia2);
+println!("strong_count depois dos drops = {}", Rc::strong_count(&compartilhado));
+
+let celula = RefCell::new(vec![1, 2, 3]);
+{
+    let leitura = celula.borrow();
+    println!("leitura = {leitura:?}");
+    let outra_leitura = celula.borrow(); // duas leituras: ok
+    println!("outra leitura = {outra_leitura:?}");
+}
+{
+    let mut escrita = celula.borrow_mut(); // exclusiva: ok, ninguém está lendo
+    escrita.push(4);
+}
+println!("depois do borrow_mut = {:?}", celula.borrow());
+```
+
+Saída:
+
+```text showLineNumbers
+strong_count com 3 donos = 3
+strong_count depois dos drops = 1
+leitura = [1, 2, 3]
+outra leitura = [1, 2, 3]
+depois do borrow_mut = [1, 2, 3, 4]
+```
+
+O ponto delicado do `RefCell` é que o erro de empréstimo migra para runtime. Se você escrever algo como `let a = celula.borrow_mut(); let b = celula.borrow_mut();`, o compilador aceita, mas o segundo `borrow_mut()` entra em panic. O erro fica explícito, mas continua sendo falha de lógica, não falha de memória: o programa entra em panic em vez de corromper dados.
+
+### `Arc<T>`, `Mutex<T>` e `RwLock<T>`
+
+Para compartilhar entre threads, `Rc<T>` é substituído por `Arc<T>` (*Atomic Reference Counting*), que usa contagem atômica e implementa `Send` e `Sync` quando `T` implementa `Send` e `Sync`. Para mutar o valor compartilhado entre threads, é preciso sincronização: `Mutex<T>` permite um acesso exclusivo por vez e `RwLock<T>` permite várias leituras ou uma escrita. A combinação mais comum em serviços é `Arc<Mutex<T>>` ou `Arc<RwLock<T>>`.
+
+```rust title="src/bin/smart_pointers.rs" showLineNumbers
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+let contador = Arc::new(Mutex::new(0));
+let mut handles = Vec::new();
+
+for _ in 0..4 {
+    let contador = Arc::clone(&contador);
+    handles.push(thread::spawn(move || {
+        let mut guard = contador.lock().expect("mutex envenenado");
+        *guard += 1;
+    }));
+}
+
+for handle in handles {
+    handle.join().expect("thread falhou");
+}
+
+let total = *contador.lock().expect("mutex envenenado");
+println!("contador final = {total}");
+```
+
+Saída:
+
+```text showLineNumbers
+contador final = 4
+```
+
+O `lock()` devolve um `Result` porque o mutex pode estar envenenado se a thread que o segurava entrou em panic. O `guard` é um `MutexGuard`: ao sair de escopo, o `Drop` do guard libera o lock, o que também é RAII. E vale lembrar que evitar data races com `Mutex` não evita *race conditions* de lógica: dois passos que precisam ser atômicos juntos ainda pedem um único lock ou uma transação.
+
+### `Weak<T>` para quebrar ciclos
+
+`Rc` e `Arc` contam donos fortes. Se dois valores apontarem um para o outro com `Rc`, os contadores nunca chegam a zero e ambos vazam. `Weak<T>` é uma referência fraca: não conta como dono, não mantém o valor vivo e precisa de `.upgrade()` para tentar virar um `Rc`/`Arc` (que devolve `Option` porque o valor pode já ter sido liberado). É a ferramenta para modelar ciclos como pai e filho em uma árvore, caches e grafos.
+
+```rust title="src/bin/smart_pointers.rs" showLineNumbers
+use std::rc::{Rc, Weak};
+
+struct Pai {
+    nome: &'static str,
+    filho: RefCell<Option<Rc<Filho>>>,
+}
+
+struct Filho {
+    nome: &'static str,
+    pai: RefCell<Weak<Pai>>,
+}
+
+let pai = Rc::new(Pai { nome: "pai", filho: RefCell::new(None) });
+let filho = Rc::new(Filho { nome: "filho", pai: RefCell::new(Weak::new()) });
+
+// O pai aponta para o filho com Rc (posse forte).
+*pai.filho.borrow_mut() = Some(Rc::clone(&filho));
+// O filho aponta para o pai com Weak (nao conta como posse).
+*filho.pai.borrow_mut() = Rc::downgrade(&pai);
+
+println!(
+    "pai {}: strong = {}, weak = {}",
+    pai.nome,
+    Rc::strong_count(&pai),
+    Rc::weak_count(&pai)
+);
+println!("filho {}: strong = {}", filho.nome, Rc::strong_count(&filho));
+println!("o filho consegue acessar o pai? {}", filho.pai.borrow().upgrade().is_some());
+
+drop(pai);
+println!(
+    "depois de drop(pai), o filho ainda enxerga o pai? {}",
+    filho.pai.borrow().upgrade().is_some()
+);
+```
+
+Saída:
+
+```text showLineNumbers
+pai pai: strong = 1, weak = 1
+filho filho: strong = 2
+o filho consegue acessar o pai? true
+depois de drop(pai), o filho ainda enxerga o pai? false
+filho ainda vivo: strong = 1
+```
+
+O `Weak` do filho não impediu o pai de ser liberado: `strong` do pai era 1 e caiu para zero com `drop(pai)`. Se o filho tivesse usado `Rc<Pai>`, `strong` do pai continuaria em 1 depois de `drop(pai)` por causa do ciclo.
+
+### Custos e limitações
+
+| Tipo | Donos | Mutação | Threads | Custo principal |
+|---|---|---|---|---|
+| `Box<T>` | um | exclusiva via `&mut` | `Send` se `T` for | indireção e alocação |
+| `Rc<T>` | vários | somente com `RefCell`/`Cell` | não é `Send`/`Sync` | contador não atômico |
+| `RefCell<T>` | um por dentro | runtime, com panic se conflitar | não é `Sync` | checagem e contador em runtime |
+| `Arc<T>` | vários | somente com `Sync` por dentro | `Send`/`Sync` se `T` for | contador atômico |
+| `Mutex<T>`/`RwLock<T>` | um (dono do lock) | exclusiva, bloqueante | `Send`/`Sync` se `T` for | contenção e syscalls |
+| `Weak<T>` | nenhum (observa) | só via `upgrade` | depende de `Rc`/`Arc` | upgrade pode falhar |
+
+Smart pointers não são "Rust falhando": são ferramentas para cenários em que o dono único não modela o problema. O custo está em usá-los quando o modelo simples já bastava. Um `Arc<Mutex<T>>` desnecessário adiciona alocação, atomicidade e contenção; um `Rc<RefCell<T>>` desnecessário adiciona checagem em runtime e a possibilidade de panic. Use quando o desenho pedir, não como padrão.
+
+---
+
+## 7. O que Rust não garante
+
+Parte da fama de Rust vem de "segurança de memória", e é importante entender o que isso significa e o que não significa.
+
+### Vazamento de memória é comportamento seguro
+
+Em Rust seguro, é possível vazar memória sem `unsafe`. Um ciclo `Rc<RefCell<...>>` nunca chega a zero no contador de referências e, portanto, nunca libera o valor. `Box::leak`, `mem::forget`, `ManuallyDrop`, `Vec::leak` e ciclos de `Rc<RefCell<...>>` também fazem isso de forma intencional ou acidental. Isso é considerado seguro porque vazamento não corrompe memória nem gera *undefined behavior*: apenas consome recurso até o processo terminar. Para serviços de longa duração, no entanto, um vazamento contínuo é um bug de produção, e Rust não o impede. Ferramentas como o Miri, em certos casos, e detectores de vazamento em teste podem ajudar, mas o desenho ainda é seu.
+
+### `unsafe` não desliga o borrow checker
+
+`unsafe` não significa "modo C". Ele não desliga o borrow checker nem muda as regras de ownership. Ele libera um conjunto específico de operações, descritas no Rustonomicon:
+
+- desreferenciar *raw pointers* (`*const T`, `*mut T`);
+- chamar funções e métodos marcados como `unsafe`;
+- ler e escrever em `static mut`;
+- implementar traits `unsafe`;
+- acessar campos de `union`.
+
+Qualquer coisa que dependa daquelas operações pode virar comportamento indefinido se o contrato de segurança não for respeitado. A boa prática é encapsular o trecho `unsafe` em uma abstração pequena, com API segura, documentação de invariantes e testes. O Miri, um interpretador dinâmico do compilador, é uma ferramenta valiosa para flagrar *undefined behavior* nesses trechos em testes (ele roda no canal nightly com `cargo +nightly miri test`), mas nenhuma ferramenta dinâmica cobre todos os caminhos possíveis.
+
+### OOM, abort e panic continuam existindo
+
+Rust não elimina falhas de alocação. Na biblioteca padrão, uma falha de alocação em `Vec::push`, `Box::new` ou `String::from` chama o *allocation error handler* e, por padrão, aborta o processo. Existem APIs como `try_reserve` para tratar falta de memória de forma recuperável, mas a maioria do código usa as versões que abortam. Também existem pânicos por índice fora dos limites, `unwrap()` em `None`/`Err`, overflow aritmético em build de debug e `panic = "abort"`. Estouro de pilha (recursão sem fim) também aborta. Ou seja, robustez operacional continua sendo responsabilidade de quem projeta o sistema.
+
+### Segurança de memória não é corretude de lógica
+
+O modelo de tipos impede *data races* em código seguro, mas não impede:
+- *deadlocks* e *race conditions* de lógica;
+- erros de cálculo, arredondamento e overflow em release;
+- validação insuficiente de entrada e vazamento de dados;
+- algoritmos errados, *off-by-one* e estados inválidos que o tipo permite representar;
+- negação de serviço por consumo de CPU, memória ou conexões.
+
+Rust remove uma classe inteira de bugs (acesso inválido, double free, use-after-free, data races em código seguro), mas as outras classes continuam de pé. Isso deve temperar tanto o entusiasmo quanto o medo.
+
+---
+
+## 8. Go, Java e Rust: o que muda na prática
+
+A tabela abaixo resume as diferenças, sem transformar o texto em placar:
+
+| Aspecto | Java (JVM) | Go | Rust |
+|---|---|---|---|
+| Modelo | GC de heap gerenciado | GC concorrente com escape analysis | Ownership e borrowing em compile-time |
+| Momento da decisão | Runtime | Runtime | Compile-time, com `Drop` inserido nos escopos |
+| Pausas de GC | Depende do coletor (G1, ZGC, Shenandoah) | Curtas, concorrentes | Não há pausas de GC |
+| Previsibilidade | Boa, com variação do coletor | Boa, com variação do GC | Alta para tempo de vida e memória; sem garantia de tempo de resposta do SO |
+| Custo em compile-time | Checkagem de tipos e bytecode | Compilação rápida | Checagem de empréstimos, lifetimes, monomorphização; builds mais lentos |
+| Custo em runtime | GC, heap, JIT | GC e runtime | Nenhum GC; refcount opcional com `Rc`/`Arc`; locks explícitos |
+| Liberação de recursos não-memória | `try-with-resources`, `Cleaner` | `defer` | `Drop` (RAII), automático em retorno e panic unwind |
+
+Onde o **GC ajuda**: quando o grafo de objetos é dinâmico e imprevisível (cache, sessões, grafos, objetos compartilhados entre threads), quando a equipe prefere simplicidade e não quer anotar tempo de vida, e quando o throughput importa mais do que a cauda de latência. Em Java e Go, alocar e esquecer é, na maior parte do tempo, uma troca excelente. Coletores modernos são sofisticados e resolvem a vida de muita gente.
+
+Onde o **ownership ajuda**: quando o tempo de vida é previsível por escopo, quando liberar arquivos, locks e transações no ponto certo faz diferença, quando há limite rígido de memória (embarcados, WASM, CLIs, containers densos), quando a latência de cauda importa e quando o sistema precisa interoperar com C/FFI sem GC no caminho. Também ajuda a documentar o próprio desenho: ver `&str` em um parâmetro já informa que a função não toma posse; ver `&mut` informa que ela altera o valor.
+
+O ponto honesto é que o custo não desaparece em Rust: ele **muda de lugar**. Em vez de pagar em runtime com o GC, você paga em tempo de compilação e em esforço de design. Em troca, você tem mais controle sobre quando cada recurso é liberado e sobre a forma dos dados na memória. Não existe almoço grátis em nenhuma das três abordagens.
+
+---
+
+## 9. Memória e sistemas distribuídos
+
+Existe relação entre gerenciamento de memória e sistemas distribuídos? Sim, mas ela é de **infraestrutura local**, não de coordenação distribuída. O modelo de memória influencia latência, densidade, isolamento e backpressure no nó, mas não resolve consenso, partições de rede ou ordem de mensagens.
+
+![Diagrama ligando memória local a latência de cauda, limites de memória, backpressure, estado compartilhado e serialização em sistemas distribuídos](./img/diagrama-memoria-distribuidos.svg)
+
+Alguns pontos onde a memória aparece no desenho distribuído:
+
+- **Latência de cauda e pausas de GC.** Em Java e Go, uma pausa ou assistência de GC pode aparecer no p99 de um serviço. Em Rust não há pausa de GC, mas há outros custos: alocação, contenção de lock, page faults, scheduler do sistema operacional e I/O. Rust não dá garantia de tempo real; dá previsibilidade maior sobre quando a memória é liberada.
+- **Limites de memória, OOMKilled e densidade.** Em Kubernetes e containers, ultrapassar o `memory.limit` pode levar o processo a `OOMKilled`. Rust não desliga o OOM killer nem o allocator; mas o modelo de posse e o `Drop` previsível ajudam a manter o consumo sob controle, e `try_reserve` permite tratar pressão de memória em pontos críticos. Por outro lado, um `Vec` sem limite ou um vazamento com `Rc` pode derrubar o nó do mesmo jeito.
+- **Backpressure em filas e streams.** Em Rust assíncrono, canais limitados (`tokio::sync::mpsc::channel` com capacidade) aplicam backpressure explicitamente: o produtor espera quando o buffer enche. Canais ilimitados (`unbounded_channel`) aceitam tudo e podem crescer sem limite se o consumidor for mais lento. Isso é decisão de arquitetura, não característica da linguagem. Tokio spawna tarefas leves, mas cada tarefa e cada conexão ocupam memória proporcional aos buffers e ao estado.
+- **Memória por tarefa e conexão em Tokio.** Um servidor com muitas conexões simultâneas paga por *buffers* de leitura/escrita, estruturas de estado e o próprio runtime. Rust permite controle fino desse custo, mas exige que você meça: conexões ociosas ainda custam memória. Técnicas como `Bytes` para fatias compartilhadas, pools de buffers e limites de conexão fazem parte do trabalho.
+- **`Arc`, `Send` e `Sync` no estado compartilhado.** O compilador obriga a expressar no tipo quem pode atravessar threads (`Send`) e quem pode ser compartilhado (`Sync`). Em Rust, estado mutável compartilhado entre threads normalmente aparece como `Arc<Mutex<T>>`, `Arc<RwLock<T>>`, atômicos ou canais. Isso impede data races em código seguro, mas não impede deadlocks, contenção nem estado inconsistente entre serviços diferentes.
+- **Zero-copy, serialização, FFI e WASM.** `&[u8]`, `Bytes`, `serde` com empréstimos e `repr(C)` permitem reduzir cópias na fronteira entre rede, disco, C e WebAssembly. Em contrapartida, a fronteira de serialização continua sendo um ponto delicado: esquema, versionamento, compatibilidade e validação de entrada são problemas de protocolo, não de linguagem.
+
+E é importante dizer o que Rust **não** resolve. Consenso, eleição de líder, partição de rede, relógios e ordem causal, retry, idempotência, entrega exatamente uma vez (*exactly-once*), consistência forte versus eventual, transações distribuídas, duplicação de mensagens e coordenação de falhas parciais continuam sendo desafios de sistemas distribuídos. Rust ajuda a escrever o componente local com mais previsibilidade de memória e concorrência; ele não substitui o desenho de protocolos, o teorema CAP nem a disciplina de operação. Trocar a linguagem não faz uma partição de rede deixar de existir.
+
+---
+
+## 10. Exemplo prático: crate `memoria-rust`
+
+O código do artigo está em uma crate pequena, sem dependências externas, com `edition = "2024"`. A estrutura é:
+
+```text showLineNumbers
+memoria-rust/
+├── Cargo.toml
+├── README.md
+└── src/
+    ├── lib.rs
+    └── bin/
+        ├── stack_heap.rs
+        ├── move_copy_clone.rs
+        ├── drop_order.rs
+        └── smart_pointers.rs
+```
+
+Para executar, clone o repositório e rode os binários:
+
+```bash showLineNumbers
+git clone https://github.com/Daniel-Dos/danieldias-rust-blog-examples.git
+cd danieldias-rust-blog-examples/memoria-rust
+
+cargo run --bin stack_heap
+cargo run --bin move_copy_clone
+cargo run --bin drop_order
+cargo run --bin smart_pointers
+```
+
+Os quatro binários correspondem às seções 2 a 6:
+
+- `stack_heap` mede `size_of` e mostra `String`, `Box`, `Vec` e `&str` apontando para o heap, com endereços que variam a cada execução.
+- `move_copy_clone` demonstra `Copy` com inteiros e structs, `move` com `String`, move parcial em campo de struct, retorno de posse e `clone()` com ponteiros diferentes.
+- `drop_order` imprime a ordem de `Drop` em escopos aninhados, em campos de struct, em ordem inversa de variáveis e com `drop(valor)` explícito.
+- `smart_pointers` mostra `Rc::strong_count`, `RefCell` com `borrow`/`borrow_mut`, um contador com `Arc<Mutex<i32>>` e threads, e um ciclo quebrado com `Weak`.
+
+A biblioteca tem doctests que funcionam como documentação executável. Os blocos `compile_fail` verificam que o compilador realmente rejeita os exemplos ruins:
+
+```bash showLineNumbers
+cargo test --doc
+```
+
+A saída esperada é parecida com:
+
+```text showLineNumbers
+running 2 tests
+test src/lib.rs - tamanho_em_bytes (line 9) ... ok
+test src/lib.rs - adicionar_sufixo (line 24) ... ok
+
+running 4 tests
+test src/lib.rs - _doc_emprestimo_imutavel_e_mutavel (line 48) ... compile fail ... ok
+test src/lib.rs - _doc_referencia_para_local (line 69) ... compile fail ... ok
+test src/lib.rs - _doc_dois_emprestimos_mutaveis (line 58) ... compile fail ... ok
+test src/lib.rs - _doc_uso_apos_move (line 38) ... compile fail ... ok
+```
+
+Os quatro blocos que falham de propósito cobrem `E0382` (uso após move), `E0502` (empréstimo imutável e mutável ao mesmo tempo), `E0499` (dois empréstimos mutáveis) e `E0515` (retorno de referência para variável local). A validação completa da crate usa:
+
+```bash showLineNumbers
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --doc
+```
+
+---
+
+## 11. Resumo e referências
+
+Recapitulando o caminho:
+
+- O `free` não é chamado manualmente nem por um GC: o compilador insere a liberação nos pontos de saída de escopo, guiado por ownership e pelo trait `Drop`.
+- `String`, `Vec`, `Box` e `&str` mostram a divisão entre stack (cabeçalho pequeno) e heap (dados dinâmicos). Mover é barato; clonar aloca e copia.
+- `move` transfere a posse e invalida a origem; `Copy` copia bits de tipos triviais; `clone` faz uma cópia explícita, que pode ser profunda e custosa.
+- `&T` permite leituras simultâneas; `&mut T` é exclusiva. NLL encurta o empréstimo até o último uso real. Lifetimes são relações verificadas em compile-time, não durações em runtime.
+- `Drop` implementa RAII e libera também arquivos, sockets, locks e transações. A ordem é previsível: escopos internos primeiro, variáveis em ordem inversa, campos de struct em ordem de declaração.
+- `Rc`, `RefCell`, `Arc`, `Mutex`, `RwLock` e `Weak` resolvem vários donos, mutabilidade interior, concorrência e ciclos, com custos e restrições próprios.
+- Rust não impede vazamentos, não elimina `unsafe`, não substitui tratamento de OOM nem garante corretude de lógica ou de sistemas distribuídos.
+
+Checklist para levar para o código:
+
+1. **Quem é o dono?** Se não estiver claro, o compilador vai cobrar.
+2. **Quando o valor é movido?** Atribuição, passagem para função e retorno podem mover; se precisar dos dois lados, empreste ou clone com consciência do custo.
+3. **Quem empresta?** Prefira `&str`/`&T` para ler, `&mut T` para alterar, posse para armazenar ou devolver.
+4. **Quando o drop acontece?** No fim do escopo, na ordem definida, ou antes com `drop(valor)`. Em recursos externos, confie no RAII em vez de fechar na mão.
+5. **Precisa de smart pointer?** Só quando houver vários donos, mutabilidade interior, compartilhamento entre threads ou ciclos. O custo compensa quando o problema realmente pede; caso contrário, o dono único é mais simples e mais barato.
+
+### Referências
+
+- [The Rust Programming Language, capítulo 4: Understanding Ownership](https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html)
+- [The Rust Programming Language, capítulo 15: Smart Pointers](https://doc.rust-lang.org/book/ch15-00-smart-pointers.html)
+- [The Rust Programming Language, capítulo 20: Advanced Features (inclui Unsafe Rust)](https://doc.rust-lang.org/book/ch20-00-advanced-features.html)
+- [The Rust Reference: Destructors](https://doc.rust-lang.org/reference/destructors.html)
+- [`std::mem`](https://doc.rust-lang.org/std/mem/)
+- [`std::ops::Drop`](https://doc.rust-lang.org/std/ops/trait.Drop.html)
+- [`std::boxed::Box`](https://doc.rust-lang.org/std/boxed/struct.Box.html)
+- [`std::rc::Rc`](https://doc.rust-lang.org/std/rc/struct.Rc.html)
+- [`std::rc::Weak`](https://doc.rust-lang.org/std/rc/struct.Weak.html)
+- [`std::sync::Arc`](https://doc.rust-lang.org/std/sync/struct.Arc.html)
+- [`std::cell::RefCell`](https://doc.rust-lang.org/std/cell/struct.RefCell.html)
+- [The Rustonomicon](https://doc.rust-lang.org/nomicon/)
+- [Miri](https://github.com/rust-lang/miri)
+- [Exemplo completo: memoria-rust](https://github.com/Daniel-Dos/danieldias-rust-blog-examples/tree/master/memoria-rust)
