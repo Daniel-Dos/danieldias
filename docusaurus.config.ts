@@ -104,6 +104,7 @@ const config: Config = {
           editUrl: 'https://github.com/daniel-dos/danieldias/tree/main/',
         },
         blog: {
+          exclude: ['**/texto-referencia/**'],
           showReadingTime: true,
           blogSidebarCount: 50,
           feedOptions: { type: ['rss', 'atom'], xslt: true },
