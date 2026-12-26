@@ -27,3 +27,18 @@ Rust:
   label: Rust
   permalink: /rust
   description: Rust tag description
+
+Carreira:
+  label: Carreira
+  permalink: /carreira
+  description: Carreira em tecnologia, trajetória profissional e decisões de carreira
+
+Comunidade:
+  label: Comunidade
+  permalink: /comunidade
+  description: Comunidades de tecnologia, Meetups, JUGs e trabalho voluntário
+
+Open Source:
+  label: Open Source
+  permalink: /open-source
+  description: Contribuição com projetos open source e ecossistemas abertos
