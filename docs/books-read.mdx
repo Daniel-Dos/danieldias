@@ -1,7 +1,7 @@
 ---
 id: books-ive-read
-title: 📚 Books I've Read
-description: Books that shaped my technical and personal journey.
+title: 📚 Livros que li
+description: Livros que influenciaram meu jeito de pensar, no trabalho e fora dele.
 tags:
   - books
   - software
@@ -13,111 +13,14 @@ import Unicornio from './img/books/unicornio.jpg';
 import quietos from './img/books/quietos.jpg';
 import fundamentos from './img/books/fundamentos.jpg';
 import curta from './img/books/curta.jpg';
-import homemMaisRico from './img/books/rico.jpg'
-import influenciarPessoas from './img/books/influenciar-pessoas.jpg'
+import homemMaisRico from './img/books/rico.jpg';
+import influenciarPessoas from './img/books/influenciar-pessoas.jpg';
 
-# 📚 Books I've Read
+# 📚 Livros que li
 
-A collection of books that influenced both my technical mindset and personal growth.
+Livros que influenciaram meu jeito de pensar, no trabalho e fora dele, com o que ficou de cada um.
 
----
-
-## Como Fazer Amigos e Influenciar Pessoas
-
-<div className={styles.bookCard}>
-
-<img
-  src={influenciarPessoas}
-  alt="Como Fazer Amigos e Influenciar Pessoas"
-  className={styles.bookImage}
-/>
-
-<div>
-
-### [Como Fazer Amigos e Influenciar Pessoas](https://www.amazon.com.br/Como-Fazer-Amigos-Influenciar-Pessoas/dp/6560954072/ref=asc_df_6560954072?mcid=5878193d22b3333e8183d4dead2fd12d&tag=googleshopp00-20&linkCode=df0&hvadid=709857900444&hvpos=&hvnetw=g&hvrand=5769911762664580720&hvpone=&hvptwo=&hvqmt=&hvdev=c&hvdvcmdl=&hvlocint=&hvlocphy=9099871&hvtargid=pla-2461448173563&psc=1&hvocijid=5769911762664580720-6560954072-&hvexpln=0&language=pt_BR)
-
-**Author:**  Dale Carnegie  
-
-> Clássico sobre comunicação, empatia e como construir relacionamentos genuínos.
-
-<details>
-<summary>📖 What I took from it</summary>
-
-- Escute mais do que fale
-- Mostre interesse genuíno pelos outros
-- Evite críticas e condenações
-- Faça os outros se sentirem importantes
-
-</details>
-
-</div>
-</div>
-
----
-
-## 🦄 O Projeto Unicórnio
-
-<div className={styles.bookCard}>
-
-<img
-  src={Unicornio}
-  alt="O Projeto Unicórnio Cover"
-  className={styles.bookImage}
-/>
-
-<div>
-
-### [O Projeto Unicórnio](https://www.amazon.com.br/Projeto-Unic%C3%B3rnio-Romance-Desenvolvedores-Disrup%C3%A7%C3%A3o/dp/6555203447)
-
-**Author:** Gene Kim  
-
-> Um romance sobre desenvolvedores, disrupção digital e sucesso na era dos dados.
-
-<details>
-<summary>📖 What I took from it</summary>
-
-- Cultura importa mais do que tecnologia
-- Fluxo de trabalho impacta diretamente resultados
-- Devs precisam de autonomia
-
-</details>
-
-</div>
-</div>
-
----
-
-## 🌱 A Vida é Curta Demais pra Viver o Mínimo das Coisas
-
-<div className={styles.bookCard}>
-
-<img
- src={curta}
-  alt="A Vida é Curta Demais Cover"
-  className={styles.bookImage}
-/>
-
-<div>
-
-### [A Vida é Curta Demais pra Viver o Mínimo das Coisas](https://www.amazon.com.br/dp/8542224965)
-
-**Author:** Marcos Piangers  
-
-> Um livro sobre intensidade, propósito e viver de forma mais presente.
-
-<details>
-<summary>📖 Reflection</summary>
-
-- A vida passa rápido
-- Priorizar o que realmente importa
-- Coragem para viver além do básico
-
-</details>
-
-</div>
-</div>
-
----
+A ordem é do técnico para o pessoal.
 
 ## 💻 O Programador Pragmático
 
@@ -129,28 +32,18 @@ A collection of books that influenced both my technical mindset and personal gro
   className={styles.bookImage}
 />
 
-<div>
+<div className={styles.bookContent}>
 
 ### [O Programador Pragmático](https://www.amazon.com.br/Programador-Pragm%C3%A1tico-Aprendiz-Mestre/dp/8577807002)
 
-**Authors:** Andrew Hunt & David Thomas  
+**Autores:** Andrew Hunt e David Thomas
 
 > De aprendiz a mestre.
 
-<details>
-<summary>📖 Key Lessons</summary>
-
-- Responsabilidade pessoal
-- Automação é essencial
-- Crescimento contínuo
-- Mentalidade de longo prazo
-
-</details>
+**O que ficou:** responsabilidade pessoal, automação e crescimento contínuo.
 
 </div>
 </div>
-
----
 
 ## 🏗️ Fundamentos da Arquitetura de Software
 
@@ -162,28 +55,64 @@ A collection of books that influenced both my technical mindset and personal gro
   className={styles.bookImage}
 />
 
-<div>
+<div className={styles.bookContent}>
 
 ### [Fundamentos da Arquitetura de Software](https://www.amazon.com.br/Fundamentos-Arquitetura-Software-Abordagem-Engenharia/dp/8550819859)
 
-**Authors:** Mark Richards & Neal Ford  
+**Autores:** Mark Richards e Neal Ford
 
 > Uma abordagem prática sobre decisões arquiteturais.
 
-<details>
-<summary>📖 Highlights</summary>
-
-- Trade-offs arquiteturais
-- Arquiteturas evolutivas
-- Decisão baseada em contexto
-- Características arquiteturais
-
-</details>
+**O que ficou:** decisões arquiteturais são trade-offs guiados por contexto, características e evolução.
 
 </div>
 </div>
 
----
+## 🦄 O Projeto Unicórnio
+
+<div className={styles.bookCard}>
+
+<img
+  src={Unicornio}
+  alt="O Projeto Unicórnio Cover"
+  className={styles.bookImage}
+/>
+
+<div className={styles.bookContent}>
+
+### [O Projeto Unicórnio](https://www.amazon.com.br/Projeto-Unic%C3%B3rnio-Romance-Desenvolvedores-Disrup%C3%A7%C3%A3o/dp/6555203447)
+
+**Autor:** Gene Kim
+
+> Um romance sobre desenvolvedores, disrupção digital e sucesso na era dos dados.
+
+**O que ficou:** cultura importa mais do que tecnologia, e autonomia dos devs e fluxo de trabalho mudam os resultados.
+
+</div>
+</div>
+
+## Como Fazer Amigos e Influenciar Pessoas
+
+<div className={styles.bookCard}>
+
+<img
+  src={influenciarPessoas}
+  alt="Como Fazer Amigos e Influenciar Pessoas"
+  className={styles.bookImage}
+/>
+
+<div className={styles.bookContent}>
+
+### [Como Fazer Amigos e Influenciar Pessoas](https://www.amazon.com.br/Como-Fazer-Amigos-Influenciar-Pessoas/dp/6560954072/ref=asc_df_6560954072?mcid=5878193d22b3333e8183d4dead2fd12d&tag=googleshopp00-20&linkCode=df0&hvadid=709857900444&hvpos=&hvnetw=g&hvrand=5769911762664580720&hvpone=&hvptwo=&hvqmt=&hvdev=c&hvdvcmdl=&hvlocint=&hvlocphy=9099871&hvtargid=pla-2461448173563&psc=1&hvocijid=5769911762664580720-6560954072-&hvexpln=0&language=pt_BR)
+
+**Autor:** Dale Carnegie
+
+> Clássico sobre comunicação, empatia e como construir relacionamentos genuínos.
+
+**O que ficou:** escute mais do que fale e mostre interesse genuíno pelos outros.
+
+</div>
+</div>
 
 ## 🤫 O Poder dos Quietos
 
@@ -195,27 +124,41 @@ A collection of books that influenced both my technical mindset and personal gro
   className={styles.bookImage}
 />
 
-<div>
+<div className={styles.bookContent}>
 
 ### [O Poder dos Quietos](https://www.amazon.com.br/poder-dos-quietos-Susan-Cain/dp/8543108705)
 
-**Author:** Susan Cain  
+**Autora:** Susan Cain
 
 > Como os tímidos e introvertidos podem mudar um mundo que não para de falar.
 
-<details>
-<summary>📖 Reflection</summary>
-
-- Introversão é força, não fraqueza
-- Ambientes influenciam desempenho
-- Profundidade importa mais que volume
-
-</details>
+**O que ficou:** introversão é força, e profundidade importa mais que volume.
 
 </div>
 </div>
 
----
+## 🌱 A Vida é Curta Demais pra Viver o Mínimo das Coisas
+
+<div className={styles.bookCard}>
+
+<img
+  src={curta}
+  alt="A Vida é Curta Demais Cover"
+  className={styles.bookImage}
+/>
+
+<div className={styles.bookContent}>
+
+### [A Vida é Curta Demais pra Viver o Mínimo das Coisas](https://www.amazon.com.br/dp/8542224965)
+
+**Autor:** Iandê Albuquerque
+
+> Um livro sobre intensidade, propósito e viver de forma mais presente.
+
+**O que ficou:** a vida passa rápido, então priorize o que realmente importa e viva além do básico.
+
+</div>
+</div>
 
 ## 💰 O Homem Mais Rico da Babilônia
 
@@ -227,31 +170,21 @@ A collection of books that influenced both my technical mindset and personal gro
   className={styles.bookImage}
 />
 
-<div>
+<div className={styles.bookContent}>
 
 ### [O Homem Mais Rico da Babilônia](https://www.amazon.com.br/Homem-Mais-Rico-Babil%C3%B4nia/dp/8595081530)
 
-**Author:** George S. Clason  
+**Autor:** George S. Clason
 
 > Clássico sobre educação financeira contado por meio de parábolas ambientadas na antiga Babilônia.
 
-<details>
-<summary>📖 Reflection</summary>
-
-- Pague-se primeiro
-- Controle seus gastos
-- Faça o dinheiro trabalhar para você
-- Busque conhecimento para proteger seu patrimônio
-
-</details>
+**O que ficou:** pague-se primeiro, controle os gastos e faça o dinheiro trabalhar para você.
 
 </div>
 </div>
 
----
+## 📌 Considerações finais
 
-## 📌 Final Thoughts
+A leitura moldou não só minhas habilidades técnicas, mas também meu jeito de ver o mundo e minha forma de pensar.
 
-Reading has shaped not only my technical skills, but also my worldview and mindset.
-
-Still learning. Still building. 🚀
+Continuo aprendendo. Continuo construindo. 🚀

@@ -165,7 +165,9 @@ const config: Config = {
       items: [
         { to: '/blog', label: 'Blog', position: 'left' },
         { to: '/blog-rust', label: 'Blog-Rust', position: 'left' },
-        { type: 'docSidebar', sidebarId: 'danielSidebar', label: 'About', position: 'left' },
+        { type: 'doc', docId: 'about-me', label: 'About', position: 'left' },
+        { type: 'doc', docId: 'my-lectures', label: 'Palestras', position: 'left' },
+        { type: 'doc', docId: 'books-ive-read', label: 'Livros', position: 'left' },
         { href: 'https://github.com/daniel-dos', label: 'GitHub', position: 'right' },
       ],
       hideOnScroll: false,

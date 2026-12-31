@@ -1,0 +1,78 @@
+---
+id: about-me
+title: About Me
+sidebar_position: 1
+---
+
+import styles from './about.module.css';
+import photo from '@site/static/img/daniel-dias.jpg';
+
+# About Me
+
+<div className={styles.hero}>
+  <img src={photo} alt="Foto de Daniel Dias" className={styles.photo} />
+  <div className={styles.intro}>
+    <h2 className={styles.name}>Daniel Dias</h2>
+    <p>
+      Sou Software Engineer no Itaú Unibanco desde 2019, hoje no time Minhas Vantagens,
+      programa de recompensas do banco. No dia a dia trabalho com Java e Go em sistemas
+      distribuídos e microsserviços de alta disponibilidade.
+    </p>
+    <p>
+      Sou committer do Apache TomEE e contribuidor do Jakarta MVC e do Eclipse Krazo.
+      Não trabalho com Rust profissionalmente: Rust é projeto pessoal, e foi dele que
+      nasceu o Let's Rust.
+    </p>
+  </div>
+</div>
+
+## Trajetória
+
+<ul className={styles.timeline}>
+  <li>
+    <strong>2012 a 2018:</strong> suporte, infraestrutura e desenvolvimento Java EE em
+    empresas de tecnologia e no setor público.
+  </li>
+  <li>
+    <strong>2018 a 2020:</strong> palestras na comunidade Java, SouJava, Campus Party e
+    The Developers Conference. Committer Apache TomEE e Eclipse.
+  </li>
+  <li>
+    <strong>2019 até hoje:</strong> Itaú Unibanco, backend Java e Go em AWS, Kafka e
+    sistemas de recompensas.
+  </li>
+  <li>
+    <strong>2026:</strong> Let's Rust, curso gratuito de Rust em português, e as crates
+    faker-br e app-banner no crates.io.
+  </li>
+</ul>
+
+## O que eu faço hoje
+
+<div className={styles.badges}>
+  <span className={styles.badge}>Java</span>
+  <span className={styles.badge}>Go</span>
+  <span className={styles.badge}>AWS</span>
+  <span className={styles.badge}>Kafka</span>
+  <span className={styles.badge}>Microsserviços</span>
+  <span className={styles.badge}>Open Source</span>
+</div>
+
+<p className={styles.personalLabel}>Projeto pessoal</p>
+<div className={styles.badges}>
+  <span className={styles.badgePersonal}>Rust</span>
+  <a className={styles.badgePersonalLink} href="https://daniel-dos.github.io/rust/" target="_blank" rel="noopener noreferrer">Let's Rust</a>
+  <a className={styles.badgePersonalLink} href="https://crates.io/crates/faker-br" target="_blank" rel="noopener noreferrer">faker-br</a>
+  <a className={styles.badgePersonalLink} href="https://crates.io/crates/app-banner" target="_blank" rel="noopener noreferrer">app-banner</a>
+</div>
+
+<p>
+  Meu inglês ainda está em estudo, e sigo praticando para conversar e colaborar com mais
+  fluência. Estou aberto a conversas técnicas e colaboração em projetos open source.
+</p>
+
+<div className={styles.actions}>
+  <a className={styles.btnPrimary} href="https://daniel-dos.github.io/rust/" target="_blank" rel="noopener noreferrer">Let's Rust</a>
+  <a className={styles.btnSecondary} href="https://github.com/Daniel-Dos" target="_blank" rel="noopener noreferrer">GitHub</a>
+  <a className={styles.btnSecondary} href="https://www.linkedin.com/in/danieldiasds/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+</div>
